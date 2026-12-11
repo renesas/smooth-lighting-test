@@ -29,13 +29,16 @@ jobs:
         with:
           submodules: false
 
-      - name: Prepare Jekyll source from docs
+      - name: Prepare Jekyll source and custom HTML layout
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p ".pages-source"
-          cp -a docs/. ".pages-source/"
-          test -s ".pages-source/xplore-doc-style.css" || { echo "::error::Missing or empty docs/xplore-doc-style.css"; exit 1; }
+          mkdir -p .pages-source/_layouts
+          cp -a docs/. .pages-source/
+          test -s .pages-source/xplore-doc-style.css || {
+            echo '::error::Missing or empty docs/xplore-doc-style.css'
+            exit 1
+          }
           source_readme=''
           for candidate in README.md README.MD; do
             if [[ -f ".pages-source/$candidate" ]]; then
@@ -47,12 +50,29 @@ jobs:
             echo '::error::Expected docs/README.md or docs/README.MD'
             exit 1
           fi
+
+          # The layout places Markdown headings directly under <body>,
+          # so selectors such as body > h1:first-of-type work as written.
+          cat > .pages-source/_layouts/default.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>{{ page.title | default: site.title | default: 'Documentation' | escape }}</title>
+            <link rel="stylesheet" href="xplore-doc-style.css">
+          </head>
+          <body>
+          {{ content }}
+          </body>
+          </html>
+          HTML
+
           {
             printf '%s\n' '---' 'layout: default' '---' ''
             cat ".pages-source/$source_readme"
-          } > ".pages-source/index.md"
+          } > .pages-source/index.md
           rm ".pages-source/$source_readme"
-          # Jekyll produces _site/index.html from index.md.
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
@@ -63,37 +83,14 @@ jobs:
           source: ./.pages-source
           destination: ./_site
 
-      - name: Restore permissions on Jekyll output
-        shell: bash
-        run: |
-          # jekyll-build-pages runs in Docker and can create root-owned files.
-          sudo chown -R "$(id -u):$(id -g)" ./_site
-
-      - name: Apply Xplore documentation stylesheet
+      - name: Verify generated website and stylesheet
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PYCODE'
-          from pathlib import Path
-          page = Path('_site/index.html')
-          css = Path('_site/xplore-doc-style.css')
-          if not page.is_file() or not css.is_file():
-              raise SystemExit('Missing generated index.html or xplore-doc-style.css')
-          html = page.read_text(encoding='utf-8')
-          link = '<link rel="stylesheet" href="xplore-doc-style.css">'
-          if '</head>' not in html.lower():
-              raise SystemExit('Generated index.html has no closing head element')
-          import re
-          html = re.sub(r'</head>', lambda m: link + '\n' + m.group(0), html, count=1, flags=re.I)
-          page.write_text(html, encoding='utf-8')
-          print('Applied xplore-doc-style.css to generated index.html')
-          PYCODE
-
-      - name: Verify generated home page
-        shell: bash
-        run: |
-          test -s "_site/index.html"
-          echo 'Generated index.html successfully.'
+          test -s _site/index.html
+          test -s _site/xplore-doc-style.css
+          grep -Fq 'href="xplore-doc-style.css"' _site/index.html
+          echo 'Generated homepage links to the Xplore stylesheet.'
 
       - name: Upload generated website
         uses: actions/upload-pages-artifact@v5
