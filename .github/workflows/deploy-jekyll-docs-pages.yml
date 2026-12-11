@@ -68,10 +68,27 @@ jobs:
           </html>
           HTML
 
-          {
-            printf '%s\n' '---' 'layout: default' '---' ''
-            cat ".pages-source/$source_readme"
-          } > .pages-source/index.md
+          # Hide a leading Markdown H1 only when it is the repository name.
+          # Keep all other headings, including the intended Xplore banner.
+          REPO_NAME="${GITHUB_REPOSITORY##*/}" SOURCE_README=".pages-source/$source_readme" python3 - <<'PYCODE'
+          import os
+          import re
+          from pathlib import Path
+
+          text = Path(os.environ['SOURCE_README']).read_text(encoding='utf-8')
+          repo = os.environ['REPO_NAME']
+          lines = text.splitlines(keepends=True)
+          first = next((i for i, line in enumerate(lines) if line.strip()), None)
+          if first is not None:
+              heading = re.fullmatch(r'#{1}\s+(.+?)\s*#*\s*', lines[first].strip())
+              if heading and heading.group(1).strip().casefold() == repo.casefold():
+                  print(f'Removed repository-name heading: {repo}')
+                  del lines[first]
+          Path('.pages-source/index.md').write_text(
+              '---\nlayout: default\n---\n\n' + ''.join(lines),
+              encoding='utf-8'
+          )
+          PYCODE
           rm ".pages-source/$source_readme"
 
       - name: Configure GitHub Pages
