@@ -63,6 +63,12 @@ jobs:
           source: ./.pages-source
           destination: ./_site
 
+      - name: Restore permissions on Jekyll output
+        shell: bash
+        run: |
+          # jekyll-build-pages runs in Docker and can create root-owned files.
+          sudo chown -R "$(id -u):$(id -g)" ./_site
+
       - name: Apply Xplore documentation stylesheet
         shell: bash
         run: |
