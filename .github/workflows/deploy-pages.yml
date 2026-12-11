@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - public-main
+      - main
+      - release
     paths:
       - 'index.html'
 
