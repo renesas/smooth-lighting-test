@@ -1,4 +1,4 @@
-# Smooth Lighting Control
+# RS Smooth Lighting Control
 
 ## Table of Contents
 * [1. Introduction](#1-introduction)
@@ -51,7 +51,7 @@ In addition to brightness intensity control, the application supports dynamic co
 
 ```
 .
-├── README.md
+├── index.html/ docs/README.md
 │   └── Documentation for the RS Smooth LED Lighting controller   
 │        
 ├── Examples
@@ -101,47 +101,8 @@ In addition to brightness intensity control, the application supports dynamic co
 ## 4. System Block Diagram
 This diagram shows how the Smooth LED Lighting Control module coordinates application settings, dimming data, hardware timers, DMA controllers, and PWM outputs to generate smooth LED brightness transitions and warm/cool color mixing.
 
-```mermaid
-graph TD
-    %% Define Styles
-    classDef layerBox fill:#ffffff,stroke:#333333,stroke-width:1px;
-    classDef componentBox fill:#ffffff,stroke:#333333,stroke-width:1px;
+![](docs/images/system_block_diagram.jpg "System Block Diagram")
 
-    %% App Layer Container
-    subgraph App_Layer [App Layer]
-        A[Number of LED bulb]
-        B[Dimming data]
-        C[LED brightness level]
-        D[DMAC callback]
-        E[HAL Configs]
-    end
-    style App_Layer fill:#ffffff,stroke:#333333,stroke-width:1px;
-
-    %% Middle Control Module
-    F[Smooth LED Lighting Control Instance <br> rs_smooth_led_lighting]
-
-    %% HAL Layer Container
-    subgraph HAL_Layer [HAL]
-        G[GPT PWMs]
-        H[GPT Periodic]
-        I[DMACs]
-    end
-    style HAL_Layer fill:#ffffff,stroke:#333333,stroke-width:1px;
-
-    %% Bottom Component
-    J[LED Bulbs]
-
-    %% Apply Classes for uniform look
-    class A,B,C,D,E,F,G,H,I,J componentBox;
-
-    %% Connections
-    App_Layer <--> F
-    F <--> HAL_Layer
-    G --> J
-    B -.-> G
-    D <-.- I
-
-```
 ## 4.1. Smooth LED Lighting Control Instance Configuration
 
 The application defines the number of LED bulbs managed by each Smooth LED Lighting Control instance. Each instance independently controls one or more LED bulbs and requires a dedicated set of hardware resources.
@@ -381,24 +342,7 @@ The PWM duty cycle for each LED channel is calculated as:
 - Smooth transition from warm-white to cooler-white illumination
 - **Approximately 20% warm-white contribution retained at full brightness**
 
-```mermaid
----
-config:
-  themeVariables:
-    xyChart:
-      plotColorPalette: '#dc9e0d, #00c3ff'
----
-xychart-beta
-title "Example of the Tunable White Perceptual Dimming Curve"
-y-axis "PWM Duty Cycle %" 0-->100
-x-axis "Brightness level" [0, 50, 100, 150, 200, 250, 300, 350, 400]
-%% Warm line
-line [0, 5, 12, 21, 32, 42, 49, 44, 20]
-%% Cool line
-line [0, 0, 0, 0, 1, 5, 16, 44, 100]
-
-```
-**Note**: $\color{#dc9e0d}{\text{Golden yellow}}$ chart: Warm color; $\color{#00c3ff}{\text{Cyan}}$ chart: Cool color.
+![](docs/images/tunable_white_perceptual_dimming_curve.jpg "Tunable White Perceptual Dimming Curve")
 
 ## 6. Basic LED Dimming Sequence
 
@@ -408,55 +352,21 @@ Rather than continuously calculating PWM duty-cycle updates in software, the con
 
 The basic operation flow is as follows:
 
-```mermaid
-flowchart TD
+![](docs/images/basic_led_dimming_sequence.jpg "Basic Led Dimming Sequence")
 
-    User["User Request / CLI"]
-    Select["Select Target Brightness (OFF/LOW/MID/HIGH/ON/DIMMER/BRIGHTER)"]
-
-    subgraph Preparation
-        Stop["Stop Fading Timer"]
-        Levels["Determine Current and Target Levels"]
-        Table["Lookup Dimming Table Index"]
-        DMACCfg["Configure DMAC Transfer"]
-    end
-
-    subgraph FadingEngine
-        GPT["Start GPT Fading Timer"]
-        DMAC["DMAC Updates PWM Registers"]
-        PWM["PWM Duty Cycle Changes"]
-    end
-
-    subgraph Result
-        LED["LED Brightness Transitions Smoothly"]
-        Done["Target Level Reached"]
-    end
-
-    User --> Select
-    Select --> Stop
-    Stop --> Levels
-    Levels --> Table
-    Table --> DMACCfg
-    DMACCfg --> GPT
-    GPT --> DMAC
-    DMAC --> PWM
-    PWM --> LED
-    LED --> Done
-```    
 ## 7. Module Layer Code and Demonstration Code
 
 The following table identifies which files are reusable Module layer code and which belong only to the reference or demo application layer.
 
 | Layer | Files | Purpose | Reuse Expectation |
 |---|---|---|---|
-| **Module Layer** | `src/rs_smooth_led_lighting/rs_smooth_led_lighting.c` | Lifecycle state machine; all public function entry points|
-| **Module Layer** | `src/rs_smooth_led_lighting/rs_smooth_led_lighting.h` | Public interface header — all public function prototypes | Include directly; do not modify |
-| **Module Layer** | `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_config.c` | Public functions to check module configuratutions|
-| **Standard Config** | `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_data_std_config.c/.h`|  Standard HAL instance definitions for the module| 
-| **Preset Config** | `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_data_fpb_ra4e2.c/.h` | Pre-built HAL instance definitions for FPB-RA4E2; aliased to FSP-generated instances where appropriate | Reference only — do not edit; for custom boards, use the FSP Stack Configurator instead
-| **Reference App** | `src/demo/rs_smooth_led_lighting_demo.c` | Full demonstration; CLI input/output|
+| Module Layer | `src/rs_smooth_led_lighting/rs_smooth_led_lighting.c` | Lifecycle state machine; all public function entry points|
+| Module Layer | `src/rs_smooth_led_lighting/rs_smooth_led_lighting.h` | Public interface header — all public function prototypes | Include directly; do not modify |
+| Module Layer | `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_config.c` | Public functions to check module configuratutions|
+| Standard Config | `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_data_std_config.c/.h`|  Standard HAL instance definitions for the module| 
+| Preset Config | `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_data_fpb_ra4e2.c/.h` | Pre-built HAL instance definitions for FPB-RA4E2; aliased to FSP-generated instances where appropriate | Reference only — do not edit; for custom boards, use the FSP Stack Configurator instead
+| Reference App | `src/demo/rs_smooth_led_lighting_demo.c` | Full demonstration; CLI input/output|
 
----
 **Note:** The CLI code for printing and receiving user input via the serial terminal is entirely reference application code and is not part of the core module. When adapting this reference code, CLI input handling stays in your application layer.
 
 ## 8. Configuration Assumptions for the Reference Board
@@ -475,9 +385,10 @@ The reference implementation targets the **FPB-RA4E2** with the following board-
 ### Required Non-Default FSP Settings
 
 The following FSP Stack Configurator settings must be configured correctly for the module to operate. These are values that differ from FSP defaults and must be set in `configuration.xml` when not using the preset configuration.
+
 | Driver | Property | Required Value | Reason |
 |---|---|---|---|
-| `r_gpt/PWM ` | Pin Output Enable | Enabled | Required for PWM output enable |
+| `r_gpt/PWM`  | Pin Output Enable | Enabled | Required for PWM output enable |
 | `r_gpt/PWM` | Mode | Saw Wave PWM | Required for PWM Outputs |
 | `r_gpt/PWM` | Period | 4000 | Set PWM Output Frequency |
 | `r_gpt/PWM` | Period Unit| Hertz |Set period unit |

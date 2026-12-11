@@ -1,0 +1,84 @@
+name: Build and deploy documentation Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/README.md'
+      - 'docs/README.MD'
+      - 'docs/images/**'
+      - '.github/workflows/deploy-jekyll-docs-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Prepare Jekyll source from docs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ".pages-source"
+          cp -a docs/. ".pages-source/"
+          source_readme=''
+          for candidate in README.md README.MD; do
+            if [[ -f ".pages-source/$candidate" ]]; then
+              source_readme="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$source_readme" ]]; then
+            echo '::error::Expected docs/README.md or docs/README.MD'
+            exit 1
+          fi
+          {
+            printf '%s\n' '---' 'layout: default' '---' ''
+            cat ".pages-source/$source_readme"
+          } > ".pages-source/index.md"
+          rm ".pages-source/$source_readme"
+          # Jekyll produces _site/index.html from index.md.
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Build website with Jekyll
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./.pages-source
+          destination: ./_site
+
+      - name: Verify generated home page
+        shell: bash
+        run: |
+          test -s "_site/index.html"
+          echo 'Generated index.html successfully.'
+
+      - name: Upload generated website
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./_site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
