@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <sbbMetadata>
   <releaseMetadata>
-    <sbbName>Smooth LED Brightness Control Using PWM - Multiple LEDs Use Case</sbbName>
+    <sbbName>Smooth LED Brightness Control Using PWM </sbbName>
     <version>1.0.0</version>
     <releaseDate>2026-07-15</releaseDate>
     <releaseType>Reference Implementation</releaseType>
