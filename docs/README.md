@@ -683,11 +683,12 @@ fsp_err_t rs_smooth_lighting_GPTLEDConfigCheck(
                                                const timer_cfg_t * p_std,
                                                const gpt_extended_cfg_t * p_ext_std);
 ```
-|Parameter | Description |
+
+| Parameter | Description |
 |---|---|
 | p_bulb_ctrl |	Pointer to the Smooth LED Lighting control instance containing the generated PWM timer configurations |
 | p_std | Pointer to the reference GPT timer configuration |
-|p_ext_std| Pointer to the reference GPT extended configuration |
+| p_ext_std| Pointer to the reference GPT extended configuration |
 
 | Return Value | Description |
 |---|---|
