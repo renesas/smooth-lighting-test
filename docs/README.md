@@ -612,6 +612,7 @@ fsp_err_t rs_smooth_lighting_ControlConfigGen(led_bulb_dimming_ctrl_instance_t *
                                               const transfer_instance_t * const p_tx_warm_color, 
                                               const transfer_instance_t * const p_tx_cool_color);
 ```
+
 | Parameter | Description |
 |---|---|
 | p_bulb_ctr | Pointer to the Smooth LED Lighting Control instance |
@@ -640,7 +641,7 @@ fsp_err_t rs_smooth_lighting_TXInfoExtConfigCheck(
 |---|---|
 | p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance containing the generated DMAC configurations | 
 | p_std | Pointer to the reference DMAC transfer information structure |
-| p_ext_cfg	| Pointer to the reference DMAC extended configuration structure |
+| p_ext_cfg | Pointer to the reference DMAC extended configuration structure |
 
 | Return Values | Description |
 |---|---|
