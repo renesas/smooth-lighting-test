@@ -72,7 +72,7 @@ jobs:
           import re
           from pathlib import Path
 
-          root = Path('.pages-source')
+          root = Path('.pages-source').resolve()
           markdown = sorted(p for p in root.rglob('*') if p.is_file()
                             and p.suffix.lower() in ('.md', '.markdown')
                             and '_layouts' not in p.parts)
