@@ -16,7 +16,7 @@ on:
 
 env:
   # Change this for automatic builds; blank uses index.md or a generated listing.
-  HOMEPAGE_MD: 'README.md'
+  HOMEPAGE_MD: 'docs/README.md'
 
 permissions:
   contents: read
