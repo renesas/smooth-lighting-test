@@ -1,4 +1,4 @@
-name: Build and deploy documentation Pages
+name: Build and deploy documentation Page
 
 on:
   push:
@@ -16,8 +16,9 @@ on:
         default: ''
 
 env:
-  # ('docs/README.md'); Leave blank to automatically find the only Markdown file under doc/ or docs/.
-  HOMEPAGE_MD: 'docs/README.md'
+  # Specify the Markdown source file (e.g., 'docs/README.md').
+  # Leave blank to automatically select the only Markdown file under doc/ or docs/.
+  HOMEPAGE_MD: ''
 
 permissions:
   contents: read
