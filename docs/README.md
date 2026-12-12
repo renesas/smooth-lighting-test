@@ -439,6 +439,7 @@ This is the primary function used by the application to issue brightness-control
 rs_smooth_lighting_IntensitySet(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl, 
                                 const uint16_t * p_dimming_target)
 ```
+
 | Parameter | Description |
 |---|---|
 | p_bulb_ctr | Pointer to the Smooth LED Lighting Control instance |
@@ -484,6 +485,7 @@ Once initialization is complete, all PWM timers are started and the control inst
 ```c
 fsp_err_t rs_smooth_lighting_Open(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl)
 ```
+
 | Parameter | Description |
 |---|---|
 | p_bulb_ctr | Pointer to the Smooth LED Lighting Control instance |
@@ -587,7 +589,8 @@ fsp_err_t rs_smooth_lighting_CommonConfigGen(led_bulb_dimming_ctrl_instance_t * 
                                              const elc_instance_t * p_elc, 
                                              void * const p_dimming_warm_color, 
                                              void * const p_dimming_cool_color);
-```                                             
+```
+
 | Parameter | Description |
 |---|---|
 | p_bulb_ctr | Pointer to the Smooth LED Lighting Control instance |
