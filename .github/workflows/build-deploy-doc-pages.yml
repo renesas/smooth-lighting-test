@@ -15,7 +15,7 @@ on:
         default: ''
 
 env:
-  HOMEPAGE_MD: 'docs/README.md' # Change this to select the homepage for push builds.
+  HOMEPAGE_MD: 'docs/can_fd_notes.md' # Change this to select the homepage for push builds.
 
 permissions:
   contents: read
