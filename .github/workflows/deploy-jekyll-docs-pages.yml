@@ -26,7 +26,7 @@ jobs:
         with:
           submodules: false
 
-      - name: Prepare Jekyll source and custom HTML layout
+      - name: Prepare Jekyll source and Mermaid-enabled HTML layout
         shell: bash
         run: |
           set -euo pipefail
@@ -58,9 +58,31 @@ jobs:
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>{{ page.title | default: site.title | default: 'Documentation' | escape }}</title>
             <link rel="stylesheet" href="xplore-doc-style.css">
+            <style>
+              .mermaid { max-width: 100%; overflow-x: auto; text-align: center; margin: 1.5rem 0; }
+              .mermaid svg { max-width: 100%; height: auto; }
+            </style>
           </head>
           <body>
           {{ content }}
+          <script type="module">
+            import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+            const codes = document.querySelectorAll('pre > code.language-mermaid, pre > code.lang-mermaid');
+            for (const code of codes) {
+              const node = document.createElement('div');
+              node.className = 'mermaid';
+              node.textContent = code.textContent;
+              code.parentElement.replaceWith(node);
+            }
+            if (codes.length) {
+              mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
+              try {
+                await mermaid.run({ querySelector: '.mermaid' });
+              } catch (error) {
+                console.error('Mermaid rendering failed:', error);
+              }
+            }
+          </script>
           </body>
           </html>
           HTML
@@ -104,7 +126,14 @@ jobs:
           test -s _site/index.html
           test -s _site/xplore-doc-style.css
           grep -Fq 'href="xplore-doc-style.css"' _site/index.html
-          echo 'Generated homepage links to the Xplore stylesheet.'
+          grep -Fq 'mermaid.esm.min.mjs' _site/index.html
+          # Confirm Jekyll retained Mermaid code blocks for browser rendering.
+          if grep -Eq 'class="language-mermaid"|class="lang-mermaid"' _site/index.html; then
+            echo 'Mermaid code blocks found in generated HTML.'
+          else
+            echo '::warning::No Mermaid code blocks found in generated HTML.'
+          fi
+          echo 'Generated homepage includes Xplore stylesheet and Mermaid renderer.'
 
       - name: Upload generated website
         uses: actions/upload-pages-artifact@v5
