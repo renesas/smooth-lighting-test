@@ -593,7 +593,7 @@ fsp_err_t rs_smooth_lighting_CommonConfigGen(led_bulb_dimming_ctrl_instance_t * 
 
 | Parameter | Description |
 |---|---|
-| p_bulb_ctr | Pointer to the Smooth LED Lighting Control instance |
+| p_bulb_ctrl | Pointer to the Smooth LED Lighting Control instance |
 | p_gpt_fade | Pointer to the GPT timer instance used as the fading control timer |
 | p_elc | Pointer to the ELC instance used to link hardware events |
 | p_dimming_warm_color | Pointer to the warm-color dimming table |
