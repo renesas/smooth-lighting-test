@@ -4,10 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'docs/README.md'
-      - 'docs/README.MD'
-      - 'docs/images/**'
-      - 'docs/xplore-doc-style.css'
+      - 'docs/**'
       - '.github/workflows/deploy-jekyll-docs-pages.yml'
   workflow_dispatch:
 
