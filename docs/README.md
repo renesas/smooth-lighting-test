@@ -637,11 +637,13 @@ fsp_err_t rs_smooth_lighting_TXInfoExtConfigCheck(
                                             const transfer_info_t * p_std, 
                                             const dmac_extended_cfg_t * p_ext_cfg);
 ```
+
 | Parameter | Description |
 |---|---|
-| p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance containing the generated DMAC configurations | 
+| p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance containing the generated DMAC configurations |
 | p_std | Pointer to the reference DMAC transfer information structure |
 | p_ext_cfg | Pointer to the reference DMAC extended configuration structure |
+
 
 | Return Values | Description |
 |---|---|
