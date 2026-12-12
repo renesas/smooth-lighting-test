@@ -521,8 +521,8 @@ fsp_err_t rs_smooth_lighting_Close(led_bulb_dimming_ctrl_instance_t * const p_bu
 
 | Function | Valid States | Description |
 |---|---|---|
-| `rs_smooth_lighting_IntensitySet()`| OPEN, CLOSED | Single entry point input function, call this function after generating module configurations **(Refer to 9.1. Single Entry Input Function)** |
-| `rs_smooth_lighting_IntensityLevelSet()` | OPENED| Set LED bulb dimming level |
+| `rs_smooth_lighting_IntensitySet()` | OPEN, CLOSED | Single-entry input function. Call this function after generating the module configurations (refer to Section 9.1, Single Entry Input Function). |
+| `rs_smooth_lighting_IntensityLevelSet()` | OPENED | Sets the LED bulb dimming level. |
 
 ### 9.3.2.1. rs_smooth_lighting_IntensityLevelSet
 
