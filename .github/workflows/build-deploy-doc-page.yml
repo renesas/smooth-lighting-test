@@ -48,6 +48,9 @@ name: Build and deploy documentation Page
 
 on:
   push:
+    # Change 'main' to the branch that should trigger automatic deployment.
+    # For multiple branches, list them here, e.g., [main, develop].
+    # Manual workflow_dispatch runs are not restricted by this push filter.
     branches: [main]
     paths:
       - 'docs/**'
