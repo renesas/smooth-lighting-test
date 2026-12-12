@@ -16,8 +16,8 @@ on:
         default: ''
 
 env:
-  # ('docs/README.md') Leave blank to automatically find the only Markdown file under doc/ or docs/.
-  HOMEPAGE_MD: ''
+  # ('docs/README.md'); Leave blank to automatically find the only Markdown file under doc/ or docs/.
+  HOMEPAGE_MD: 'docs/README.md'
 
 permissions:
   contents: read
