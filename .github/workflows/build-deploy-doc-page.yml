@@ -1,3 +1,49 @@
+# =============================================================================
+# GitHub Pages documentation workflow - Usage Notes
+# =============================================================================
+# Purpose:
+#   Build and deploy a single documentation homepage (index.html) from one
+#   Markdown file located under docs/ or doc/, using Jekyll and GitHub Pages.
+#
+# Setup:
+#   1. Save this workflow as .github/workflows/build-deploy-doc-page.yml.
+#   2. Place the Markdown source in docs/ or doc/ (subfolders are supported).
+#   3. Place a nonempty xplore-doc-style.css at the root of the SAME folder
+#      (docs/ or doc/) that contains the selected Markdown file.
+#   4. Enable GitHub Pages with the source set to GitHub Actions in repository
+#      Settings > Pages.
+#
+# Markdown selection:
+#   - Leave HOMEPAGE_MD blank to select automatically when exactly one .md or
+#     .markdown file exists across docs/ and doc/ (including subfolders).
+#   - If multiple Markdown files exist, set HOMEPAGE_MD to the desired path,
+#     for example 'docs/README.md' or 'doc/guides/overview.md'.
+#   - A manual Actions > Run workflow execution can override HOMEPAGE_MD using
+#     the optional homepage_md input.
+#   - Only the selected Markdown file becomes index.html; other Markdown files
+#     are not published as separate HTML pages.
+#
+# Assets and links:
+#   - Images and other non-Markdown assets are copied from the selected source
+#     root (docs/ or doc/) with their directory structure preserved.
+#   - Relative image paths in Markdown are normalized for the site homepage,
+#     including legacy ../docs/images/... references where resolvable.
+#   - The build checks for index.html, the required CSS, copied assets, and
+#     local image references. Missing files cause the build to fail.
+#   - Links to other .md pages will not work as HTML pages in this single-page
+#     workflow; use anchors or external URLs instead.
+#
+# Triggers and deployment:
+#   - Pushes to main affecting docs/** or doc/** trigger a build.
+#   - workflow_dispatch supports manual runs.
+#   - The build uploads the generated _site/ artifact, then deploys it using
+#     GitHub Pages. A failed build prevents deployment.
+#
+# Note:
+#   The push path filter below must match this workflow's actual filename
+#   for edits to the workflow itself to trigger a build automatically.
+# =============================================================================
+
 name: Build and deploy documentation Page
 
 on:
@@ -6,7 +52,7 @@ on:
     paths:
       - 'docs/**'
       - 'doc/**'
-      - '.github/workflows/build-deploy-doc-pages.yml'
+      - '.github/workflows/build-deploy-doc-page.yml'
   workflow_dispatch:
     inputs:
       homepage_md:
