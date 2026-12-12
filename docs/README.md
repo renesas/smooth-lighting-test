@@ -1,1094 +1,801 @@
-# Smooth Lighting Control
+# SPI Display
 
-## Table of Contents
-* [1. Introduction](#1-introduction)
-* [2. Hardware and Tool Support](#2-hardware-and-tool-support)
-* [3. MCU Resource Use](#3-mcu-resource-use)
-* [4. System Block Diagram](#4-system-block-diagram) 
-* [5. Smooth LED Lighting Transition Flows](#5-smooth-led-lighting-transition-flows)
-* [6. Basic LED Dimming Sequence](#6-basic-led-dimming-sequence)
-* [7. Module Layer Code and Demonstration Code](#7-module-layer-code-and-demonstration-code)
-* [8. Configuration Assumptions for the Reference Board](#8-configuration-assumptions-for-the-reference-board)
-* [9. Public Functions — Where to Start](#9-public-functions--where-to-start)
-* [10. Reference Application](#10-reference-application)
-* [11. Adapting to Your Board](#11-adapting-to-your-board)
-* [12. Running the Project and Expected Output](#12-running-the-project-and-expected-output)
+Graphical displays are commonly used in embedded systems to provide intuitive visual interfaces for status, controls, measurements, and other application information.
 
-## 1. Introduction
+This project demonstrates how a Renesas RA MCU can interface with an external SPI display using a reusable software layer. The layer supports LCD and OLED displays using RGB565 color encoding, with resolutions up to 480 × 480 pixels.
 
-The Smooth LED Brightness Controller provides smooth, flicker-free brightness transitions for multiple LED bulbs using GPT PWM outputs, a GPT periodic timer, DMAC, and ELC. The design minimizes CPU utilization by offloading PWM output updates and timing operations to dedicated hardware peripherals.
+The included example targets a 128 × 128 pixel TFT LCD using 16-bit RGB565 color encoding and demonstrates basic graphics operations as a starting point for integrating SPI displays into custom designs.
 
-The example application demonstrates smooth transitions between predefined brightness levels in response to user commands entered through the CLI. Each brightness change is performed using a controlled fade operation rather than an instantaneous step change, resulting in visually smooth LED intensity transitions.
+A complete e² studio example project is included to demonstrate basic graphics operations and provide a starting point for integrating SPI displays into custom designs.
 
-### Supported Brightness Control Commands
+## Key Features
+* External graphical display interface via SPI using the RA FSP SCI SPI peripheral
+* Example e² studio project demonstrates display initialization and basic graphics operations
+* Demo application is implemented with a reusable public function layer
+* Supports RGB565 color format for graphical display data
+* Supports common display operations including screen fill and image/framebuffer data transfer
+* Designed for integration into embedded HMI, industrial, consumer, and IoT applications
 
-| Command | Description |
-|---|---|
-| OFF | LED off (0% brightness) |
-| LOW | Transition to low brightness level|
-| MID | Transition to medium brightness level |
-| HIGH | Transition to high brightness level |
-| FULL_ON | Transition to maximum brightness level|
-| ON | Transition to the brightness level before OFF|
-| DIMMER| Decreases the brightness by one predefined level|
-| BRIGHTER| Increases the LED brightness intensity one predefined level |
+# Repository Organization
 
-- BRIGHTER command increases the LED brightness intensity one predefined level at a time until the maximum level (FULL_ON) is reached.
-- DIMMER command decreases the LED brightness intensity one predefined level at a time until the minimum selectable level (LOW) is reached.
+The repository is organized into major areas:
 
-In addition to brightness intensity control, the application supports dynamic color temperature adjustment, emulating the behavior of incandescent and modern tunable-white lighting. As the light output is dimmed, the LED color becomes warmer. As the brightness increases, the LED color gradually shifts toward a cooler white. Both brightness and color temperature transitions are smoothly ramped to eliminate abrupt visual changes.
+| Area | Purpose|
+|-|-|
+| docs/ | Documentation for the rs_servo public instance and demonstration. |
+| examples/ | Complete reference project(s) for hardware evaluation and demonstration. |
+| src/ | Reusable configuration, public functions, and demonstration files. |
 
-### Key Features
+# Table of Contents
 
-- Smooth fade-in and fade-out transitions between brightness levels.
-- Hardware-accelerated PWM updates using DMAC.
-- ELC event chaining to minimize CPU intervention.
-- Multi-channel LED brightness control.
-- CLI-based control interface for testing and demonstration.
-- Scalable architecture suitable for lighting and embedded control applications.
+1. [Running the Demo Application](#1-running-the-demo-application)
+    - 1.1 [Required Resources](#11-required-resources)
+        - 1.1.1 [Hardware](#111-hardware)
+        - 1.1.2 [Software](#112-software)
+        - 1.1.3 [Connect Display to MCU](#113-connect-display-to-mcu)
+    - 1.2 [Using FSP Stack vs Preset Configurations](#12-using-fsp-stack-vs-preset-configurations)
 
-### Project Structure
+2. [Choosing the Right FSP SPI Peripheral](#2-choosing-the-right-fsp-spi-peripheral)
+    - 2.1 [Pinout](#21-pinout)
+    - 2.2 [Clock Frequency and Throughput](#22-clock-frequency-and-throughput)
+    - 2.3 [SPI Peripheral Selection](#23-spi-peripheral-selection)
 
-```
-.
-├── index.html/ docs/README.md
-│   └── Documentation for the RS Smooth LED Lighting controller   
-│        
-├── Examples
-│   └── VSCode
-│       │   
-│       │── Smooth_LED_LightingFPB_RA4E2
-│       │    └── The demo project demonstrates smooth LED lighting control, including brightness and transition effects
-│       │
-│       └── executable
-│            └── Excecutable of the demo project
-├── src
-│   │── config   
-│   │    └── Module configuration generation and checking functions
-│   │       
-│   │   
-│   │── smooth_led_lighting.c
-│   │        └── Smooth LED Light Control module main source code
-│   │   
-│   └── smooth_led_lighting.h
-│           └── Smooth LED Light Control module header file
-│   
-```
-## 2. Hardware and Tool Support
+3. [Application Overview](#3-application-overview)
+    - 3.1 [Hardware](#31-hardware)
+        - 3.1.1 [TCXD015IWLON SPI Interface Requirements](#311-tcxd015iwlon-spi-interface-requirements)
+    - 3.2 [R_SCI_SPI on RA4E2](#32-r_sci_spi-on-ra4e2)
+        - 3.2.1 [R_SCI_SPI Module Stack Config](#321-r_sci_spi-module-stack-config)
+        - 3.2.2 [R_SCI_SPI Pin Config](#322-r_sci_spi-pin-config)
+        - 3.2.3 [R_SCI_SPI Clock Config](#323-r_sci_spi-clock-config)
 
-| Hardware Item | Description |
-|---|---|
-| Reference Board | FPB-RA4E2 |
-| Device Family | RA4E2 |
-| External Hardware | Light Bulb Demo PMOD |
+4. [Public Function Layer: rs_spi_display](#4-public-function-layer-rs_spi_display)
+    - 4.1 [Source Files](#41-source-files)
+    - 4.2 [Public Data](#42-public-data)
+        - 4.2.1 [Macros](#421-macros)
+        - 4.2.2 [Display Device Configuration](#422-display-device-configuration)
+        - 4.2.3 [SPI Display Control Block](#423-spi-display-control-block)
+    - 4.3 [Display Controller Library](#43-display-controller-library)
+    - 4.4 [Public Functions](#44-public-functions)
+        - 4.4.1 [rs_spi_display_Open()](#441-rs_spi_display_open)
+        - 4.4.2 [rs_spi_display_Close()](#442-rs_spi_display_close)
+        - 4.4.3 [rs_spi_display_SendInitSequence()](#443-rs_spi_display_sendinitsequence)
+        - 4.4.4 [rs_spi_display_SendCommand()](#444-rs_spi_display_sendcommand)
+        - 4.4.5 [rs_spi_display_SendData()](#445-rs_spi_display_senddata)
+        - 4.4.6 [rs_spi_display_FillScreen()](#446-rs_spi_display_fillscreen)
+        - 4.4.7 [rs_spi_display_DrawColoredBars()](#447-rs_spi_display_drawcoloredbars)
+        - 4.4.8 [rs_spi_display_DrawFramebuffer()](#448-rs_spi_display_drawframebuffer)
+        - 4.4.9 [Configuration Functions](#449-configuration-functions)
+        - 4.4.10 [Internal Functions](#4410-internal-functions)
+    - 4.5 [Demo Application Layer](#45-demo-application-layer)
 
-| IDE Tool/RTOS/FSP| Description |
-|---|---|
-| IDE / TooL| VS Code/Renesas extensions for VS Code |
-| FSP| v6.5.0 |
-| RTOS | Not required |
+5. [Limitations](#5-limitations)
 
-## 3. MCU Resource Use
+6. [Integration / Reusability](#6-integration--reusability)
+    - 6.1 [Using the TCXD015IWLON Display](#61-using-the-tcxd015iwlon-display)
+    - 6.2 [Using Another ST77-Series Display](#62-using-another-st77-series-display)
+    - 6.3 [Using a Different Display Controller](#63-using-a-different-display-controller)
 
-| Item | Description |
-|---|---|
-| PWM Driver | R_GPT |
-| Fade Timing Driver | R_GPT |
-| DMA Driver | R_DMAC |
-| Event Routing | R_ELC |
-| Board I/O | R_IOPORT |
+# 1. Running the Demo Application
 
-## 4. System Block Diagram
-This diagram shows how the Smooth LED Lighting Control module coordinates application settings, dimming data, hardware timers, DMA controllers, and PWM outputs to generate smooth LED brightness transitions and warm/cool color mixing.
+The example application titled "SPI_Display_FPB_RA4E2 has an e² studio version located in /examples/e2studio and VS Code cmake version in /examples/vscode.
 
-![](../docs/images/system_block_diagram.jpg "System Block Diagram")
+## 1.1 Required Resources
+To build and run the project, the following resources are needed:
 
-## 4.1. Smooth LED Lighting Control Instance Configuration
+### 1.1.1 Hardware
+* Renesas RA MCU FPB-RA4E2
+* USB Debug Cable
+* TCXD015IWLON-1 Display & Arduino shield
 
-The application defines the number of LED bulbs managed by each Smooth LED Lighting Control instance. Each instance independently controls one or more LED bulbs and requires a dedicated set of hardware resources.
+### 1.1.2 Software
+* IDE
+    * e² studio v2026-04.2 OR
+    * VS Code with Renesas Platform Extension
+* FSP v6.5.0
+* LLVM for ARM v21.1.1
 
-The minimum hardware resources required for a single Smooth LED Lighting Control instance are:
+### 1.1.3 Connect Display to MCU
+Connect the TCXD015IWLON-1 display by aligning the Arduino shield with the Arduino pinout on the FPB-RA4E2.
 
-- One GPT timer configured as a fading control/periodic timer
-- One GPT timer configured for PWM generation
-- Two DMAC channels for automatic PWM duty-cycle updates
+The display should be viewed from the perspective where the debug cable to the FPB is above the display.
 
-Multiple Smooth LED Lighting Control instances can coexist within a single system, allowing independent control of multiple groups of LED bulbs. The maximum number of instances supported depends on the available GPT and DMAC resources of the target MCU.
+## 1.2 Using FSP Stack vs Preset Configurations
+In the project, the required SCI SPI module settings are saved in flash and at runtime are copied into SRAM for use by the FSP APIs. The settings configured the SPI bus interface on the FPB-RA4E2 to match the TCXD015IWLON-1.
 
-### 4.1.1. Sharing Resources Across Multiple LED Bulbs
-- A Smooth LED Lighting Control Instance can control multiple LED bulbs by sharing a single fading-control timer while using multiple PWM timers.
-- For example:
-```text
-     Smooth LED Lighting Control Instance
-     │
-     ├── GPT Fading Timer
-     │
-     ├── PWM Timer 0
-     │   │
-     │   ├── GTIOCA → Warm LED Bulb 0
-     │   └── GTIOCB → Cool LED Bulb 0
-     │
-     ├── PWM Timer 1
-     │   │
-     │   ├── GTIOCA → Warm LED Bulb 1
-     │   └── GTIOCB → Cool LED Bulb 1
-     │
-     └── PWM Timer 2
-           ├── GTIOCA → Warm LED Bulb 2
-           └── GTIOCB → Cool LED Bulb 2
-```
-In this configuration, all bulbs follow the same dimming cadence generated by the shared fading timer.
+There are 2 identical flash copies of the required configurations in the project:
+* g_spi_display 
+    * Located in /ra_gen folder in hal_data.c and .h
+    * Data is auto generated based on the project's FSP Stack and Pin configurations
+* g_spi_display_preset
+    * Located in /src/rs_spi_display/config directory in rs_spi_display_data_fpb_ra4e2_TCXD015IWLON.c and .h
+    * Data is identical copy of the FSP configurations
 
-### 4.1.2. Multiple Dimming Control Instances
-A system may contain multiple Smooth LED Lighting Control instances.
-- Each instance can:
-  - Control a different group of LED bulbs.
-  - Use a different dimming table to implement different warm/cool LED mixing profiles.
-  - Use different fade rates or timing parameters.
-  - Operate independently of other lighting groups.
-- For example:
-```text
-      Smooth LED Lighting Control Instance 0
-      ├── Living Room LEDs
-      ├── Slow Fade Profile
-      └── Warm-to-Cool Mixing
-     
-      Smooth LED Lighting Control Instance 1
-      ├── Kitchen LEDs
-      ├── Fast Fade Profile
-      └── Cool-White Bias
-     
-      Smooth LED Lighting Control Instance 2
-      ├── Accent Lighting
-      ├── Custom Dimming Curve
-      └── Warm-White Output
-```
-This architecture provides a scalable and flexible framework for controlling multiple LED bulbs and lighting zones while maintaining smooth brightness transitions.
+The following image shows the files containing the flash configuration copies in the project's workspace. The FSP configuration files with flash instance **g_spi_display** are highlighted in orange and those with flash instance **g_spi_display_preset** are highlighted in green.
 
-## 4.2. Brightness and Dimming Data Setup
+<img src="images/flash_configs.jpg" alt="Instance g_spi_display is defined in ra_gen/hal_data.c and .h and instance g_spi_display_preset is defined in src/rs_servo_motor/config/rs_spi_display_data_fpb_ra4e2_TCXD015IWLON.c and .h" width="800"/><br>
 
-The application provides:
+The macro RS_SPI_DISPLAY_USE_PRESET_CFG is defined in the Project Properties > C/C++ Build settings. It determines which flash configuration will be copied into SRAM at runtime. Its value can be set using the project property shown below:
 
-- A dimming data table containing the PWM duty-cycle values used during brightness transitions.
-- A set of predefined brightness levels (such as OFF, LOW, MID, HIGH, and FULL_ON).
+<img src="images/use_preset_config_macro.jpg" alt="Project macros are in the Project Settings > C/C++ Build > Settings > Tool Settings tab > Compiler > Includes > Macro Defines section" width="500"/><br>
 
-## 4.3. Automatic Brightness Fading
+The application routine spi_display_demo() initializes the SPI bus, by calling the rs_spi_display_ConfigGen() with the SCI SPI instance that corresponds to the value of RS_SPI_DISPLAY_USE_PRESET_CFG.
+* RS_SPI_DISPLAY_USE_PRESET_CFG = 1 selects **g_spi_display_preset**
+* RS_SPI_DISPLAY_USE_PRESET_CFG = 0 selects **g_spi_display**
 
-- The fading control timer generates periodic events during a brightness transition.
-- These events trigger DMAC transfers that automatically move dimming values from the dimming table to the PWM timer register.
-- As the PWM duty cycle changes, the LED brightness smoothly ramps up or down without requiring CPU intervention.
+<img src="images/config_gen.jpg" alt="RS_SPI_DISPLAY_USE_PRESET_CFG Deermines the SCI SPI Configuration Flash Instance Used" width="800"/><br>
 
-## 4.4. Transition Completion
+# 2 Choosing the Right FSP SPI Peripheral
+On the FPB-RA4E2 both the SCI (Serial Communications Interface) in SPI mode and the dedicated SPI peripheral are capable of providing SPI communication for an external display.
 
-- When all dimming values have been transferred, a DMAC transfer-end event occurs.
-- The transfer-end event invokes an application callback function.
+## 2.1 Pinout
+To select the appropriate SPI peripheral, first determine which modules can be routed to the required interface pins. For this project, the display is connected through the Arduino header. 
 
-## 4.5. State Update
+Both SPI Channel 0 and SCI SPI Channel 9 can be routed to the required Arduino header pins P111, P110, and P109.
 
-A DMAC callback updates the current LED dimming state.
+<img src="images/arduino_ra4e2.jpg" alt="P111, P110, and P109 are routed to the Arduino shield's CK, MISO, and MOSI, respectively." width="700"/><br>
 
-## 4.6. Smooth LED Lighting Data Transitions Diagram
+<img src="images/spi_pin_ra4e2.jpg" alt="SCI SPI Channel 9 and SPI Channel 0 route to P111, P110, and P109." width="700"/><br>
 
-The PWM timer overflow event is configured as the count-up source for the fading control timer. Each PWM period increments the fading timer counter by one. When the fading timer reaches its configured period and overflows, it generates a trigger that activates the DMAC. The DMAC transfers the next warm and cool PWM duty-cycle values from the dimming table to the PWM timer registers, producing a smooth hardware-controlled brightness transition.
+## 2.2 Clock Frequency and Throughput
+Next, compare the supported SPI clock frequencies. The SPI clock frequency determines the bit rate available for transferring display data, which in turn determines the maximum achievable display throughput and frame rate.
+
+The theoretical maximum frame rate can be estimated from the SPI bit rate, display resolution, and color depth:
 
 ```text
-                Off              Low                Medium                 High              Full-On
-                |__________________|___________________|_____________________|__________________|
-    Brightness  |                  |                   |                     |                  | Warm
-    level       |__________________|___________________|_____________________|__________________|
-    data        |                  |                   |                     |                  | Cool
-                |__________________|___________________|_____________________|__________________|
-                0 1 2 ...          |                                         |             ... n-1
-                                   |                                         |          
-                          [Starting Index]------>[DMAC controller]<-----[Ending Index]  
-                                                    ▲      |   
-                                 _____ Trigger _____|      |__ Duty cycle data
-                                |   (counter overflow)                     |
-                                |                                          ▼      GTIOxA
-                        [Fading timer]<---- counter overflow -------[PWM timer]----------> LED bulb 
-                                                                                  GTIOxB
+Bits per frame = Horizontal Resolution x Vertical Resolution x Bits per Pixel
+
+Maximum Frame Rate (FPS) = SPI Bit Rate / Bits per Frame
 ```
 
-## 5. Smooth LED Lighting Transition Flows
-
-The Smooth LED Lighting Controller uses a predefined dimming table to generate smooth brightness transitions between the supported brightness levels: OFF, LOW, MID, HIGH, and FULL_ON.
-
-Since there are four brightness transitions from the OFF state to FULL_ON, a dimming table containing 400 entries provides 100 dimming steps between each adjacent brightness level:
-
-- OFF   --- 100 steps ---> LOW
-- LOW   --- 100 steps ---> MID
-- MID   --- 100 steps ---> HIGH
-- HIGH  --- 100 steps ---> FULL_ON
-
-To include an initial zero-output point representing the OFF state, the dimming table contains 401 entries. The first entry corresponds to a PWM duty cycle of zero, while the remaining 400 entries define the gradual brightness progression from OFF to FULL_ON.
-
-During a brightness transition, the smooth LED lighting controller steps through the dimming table and periodically updates the PWM duty-cycle registers using DMAC transfers. Each table entry represents a small incremental change in brightness, allowing the LED intensity to increase or decrease smoothly without visible flicker.
-
-### 5.1. Interrupted Dimming Transitions
-
-A new user command may be received while a dimming operation is already in progress. In this situation, the current fade operation is interrupted and a new target brightness level is selected.
-
-Rather than returning to a predefined brightness level and restarting the fade sequence, the controller uses the current dimming position as the starting point for the new transition. As a result, the total number of dimming steps required to reach the new target can be greater or less than the nominal 100 steps between adjacent brightness levels.
+For a 128 x 128 display using RGB565 (16 bits per pixel):
 
 ```text
-
-                    |  Warm | Cool  |
-    ▲       Off --- |-------|-------| ---
-    |            0  |       |       |
-    |            1  |       |       |
-    |            2  |       |       |
-    |            3  |       |       |
-    |            .  |       |       |
-    |            .  |       |       |
-    |            .  |       |       |   Starting point
-    |        Low--- |-------|-------| --- • ----------------------------- Target ---
-    |               |       |       |     |                                 ▲
-    |               |       |       |     | A full transition               |
-    |               |       |       |     | cycle w/o interrupt             |
-    |               |       |       |     |                                 |
-    |             . |       |       |     |                                 |
- Brightness       . |       |       |     |                    (y+w)counts  | 
- level            . |       |       |     ▼                                 |
-    |     Medium--- |-------|-------| -- Target --- •                       |
-    |               |       |       |               |                       |
-    |               |       |       |               |                       |
-    |               |       |       |      y counts | Target changed        |
-    |               |       |       |               | during transition     |
-    |             . |       |       |      ---------|-------------•---------•---------
-    |             . |       |       |      x counts |             | New starting point
-    |             . |       |       |               ▼             | from mid-transition
-    |       High--- |-------|-------| ---------- Target ---       |
-    |               |       |       |                             |
-    |               |       |       |                             |
-    |               |       |       |                 (x+w)counts |
-    |               |       |       |                             |
-    |             . |       |       |                             |
-    |             . |       |       |                             |
-    |             . |       |       |                             |
-    |         n-1   |       |       |                             ▼
-    ▼    Full-On--- |-------|-------| ------------------------ Target ------
-
-                                                    <------------------------>
-                                                      Interrupted transition
-
+Bits per frame = 128 x 128 x 16
+               = 262,144 bits
 ```
-The diagram below illustrates how the BRIGHTER and DIMMER commands move the LED bulb between predefined brightness levels:
+
+For the dedicated SPI peripheral at 16 MHz:
 
 ```text
-                Off              Low                Medium                 High              Full-On
-                |__________________|___________________|_____________________|__________________|
-    Brightness  |                  |                   |                     |                  | Warm
-    level       |__________________|___________________|_____________________|__________________|
-    data        |                  |                   |                     |                  | Cool
-                |__________________|___________________|_____________________|__________________|
-                0 1 2 ...          |                   |                     |                  |
-                                   |                   |                     |                  |
-                                   •------------------>|                     |<-----------------•
-                                    Brighter (one step)                       Dimmer (one step)
-
+Maximum FPS = 16,000,000 / 262,144
+            = 61 FPS
 ```
 
-### 5.2. Dimming Curve and Warm/Cool LED Mixing
+For the SCI SPI peripheral at 25 MHz:
 
-Human vision does not perceive light intensity linearly. A linear increase in PWM duty cycle often appears to produce larger brightness changes at low light levels and smaller changes at high light levels. To create a more natural-looking dimming experience, the example application uses a Tunable White Perceptual Dimming Curve.\
-This dimming curve combines a perceptually adjusted brightness ramp (0.7x² + 0.3x) with delayed cubic cool-white mixing. The curve increases low-level brightness visibility, maintains a warm appearance at low intensities, and gradually transitions toward a cooler white output at higher brightness levels while retaining a portion of the warm-white LEDs throughout the dimming range.
+```text
+Maximum FPS = 25,000,000 / 262,144
+            = 95 FPS
+```
 
-#### Mathematical Formulation
+These values represent the theoretical maximum frame rate based on pixel data transfer. The actual frame rate may be lower due to command transfers, software processing, and other transfer overhead.
 
-Let:
-- x ∈ [0,1]; where x represents the normalized dimming position from OFF (0) to FULL ON (1).
+## 2.3 SPI Peripheral Selection
+For this project, SCI SPI Channel 9 was selected because it supports the required Arduino header pin routing and provides a higher maximum SPI bit rate of 25 MHz, compared with 16 MHz for the dedicated SPI peripheral. This provides greater potential display throughput and frame rate
 
-#### Brightness Curve
+# 3. Application Overview
+This project demonstrates the SPI display software layer using a 128 x 128 pixel TFT LCD with RGB565 color encoding connected to an FPB-RA4E2 board.
 
-The overall brightness follows a hybrid perceptual dimming curve:
+The application configures the SCI SPI peripheral for the external display, sends the display initialization sequence, demonstrates a full-screen fill using blue, and then draws horizontal RGB565 color bars representing the primary and secondary RGB color combinations, along with white and black.
 
-- B(x) = 0.7x² + 0.3x
+The project provides a reusable public function layer for initializing and performing basic graphics operations on SPI displays. The `spi_display_demo()` entry point demonstrates the complete application flow from SPI configuration through drawing to the display.
 
-This hybrid quadratic-linear curve increases visibility at low dimming levels while maintaining a smooth transition across the full brightness range.
+Together, these features demonstrate how the FPB-RA4E2 and SCI SPI peripheral can be configured and used to interface with an external SPI display.
 
-#### Cool-White Mixing Curve
+## 3.1 Hardware
+The demo application runs on the follwoing hardware:
 
-The cool-white LED channel is delayed until the brightness reaches approximately 30%.
+RA MCU:
+* FPB-RA4E2 
+    * [RA4E2 Group User's Manual: Hardware ](https://www.renesas.com/en/document/mah/ra4e2-group-users-manual-hardware)
 
-- C(x) = 0 ; x < 0.3
-- C(x) = ((x-0.3)/0.7)³; x >= 0.3
+External Display:
+* TCXD015IWLON-1, 1.5' TFT 128x128  
+    * Visit manufacturer for datasheet
 
-This cubic curve gradually introduces cool-white light at higher brightness levels, avoiding abrupt color-temperature changes.
+### 3.1.1 TCXD015IWLON SPI Interface Requirements
+The TCXD015IWLON-1 defines timing requirements for the SPI clock, chip select, and data signals. For write operations, the minimum serial clock cycle is 20 ns, the minimum SCL high and low periods are 10 ns, and the chip select setup and hold times are 45 ns.
 
-#### Warm-White Mixing Curve
 
-The warm-white LED channel remains active throughout the dimming range and is gradually reduced as cool-white intensity increases.
+<img src="images/timing_chart.jpg" alt="External Display Signal Timing Diagram" width="700"/><br>
 
-- W(x) = 1 - 0.8C(x)\
-The coefficient 0.8 ensures that approximately 20% warm-white contribution remains even at full brightness.
+<img src="images/timing_table.jpg" alt="External Display Signal Timing Table" width="700"/><br>
 
-#### PWM Duty Cycle Outputs
+The standard SCI SPI signal timing satisfies these requirements, so no additional signal hold cycles are required for this project.
 
-The PWM duty cycle for each LED channel is calculated as:
+The display supports both 3-wire and 4-wire SPI communication. This project uses the **4-wire SPI interface**, which provides a dedicated Data/Command (D/C) signal and allows commands and data to be transferred as standard 8-bit SPI packets, matching the transfer format used by SCI SPI on the RA4E2.
 
-##### Warm-White Channel
+The display also requires the serial clock to idle low, with data sampled on the rising edge and changed on the falling edge. These requirements determine the clock polarity and clock phase settings used for SCI SPI.
 
-- PWM_Warm = Period × B(x) × W(x)
+## 3.2 R_SCI_SPI on RA4E2
+The SCI SPI peripheral on the RA4E2 provides the SPI communication interface between the FPB-RA4E2 and the external display.
 
-##### Cool-White Channel
+The following sections describe the FSP module stack, pin, and clock configurations used by this project.
 
-- PWM_Cool = Period × B(x) × C(x)
+### 3.2.1 R_SCI_SPI Module Stack Config
+The R_SCI_SPI module is configured to match the SPI interface requirements of the TCXD015IWLON-1 and the FPB-RA4E2 hardware connections described in the previous sections.
 
-#### Characteristics
-- Smooth perceptual brightness transitions
-- Increased light output at low dimming levels
-- Warm-white only operation below **approximately 30% brightness**
-- Delayed cubic introduction of cool-white LED
-- Smooth transition from warm-white to cooler-white illumination
-- **Approximately 20% warm-white contribution retained at full brightness**
+The following FSP properties are used for this project:
 
-![](../docs/images/tunable_white_perceptual_dimming_curve.jpg "Tunable White Perceptual Dimming Curve")
+| Property Name | Value Used | Reason |
+|-|-|-|
+| DTC Support | Enabled | Enables DTC support for SPI transfers, allowing transfer data to be handled without continuous CPU intervention. |
+| General → Name | `g_spi_display` | Descriptive name for the SCI SPI instance used to interface with the external display. |
+| General → Channel | 9 | SCI SPI Channel 9, pin group B, maps to the SPI pins used on the FPB-RA4E2 Arduino header. |
+| General → Operating Mode | Master | Configures the RA4E2 as the SPI master controlling communication with the external display. |
+| General → Clock Phase | Data sampling on odd edge, data variation on even edge | Matches the clock and data timing requirements of the TCXD015IWLON-1. |
+| General → Clock Polarity | Low when idle | Matches the idle-low serial clock required by the TCXD015IWLON-1. |
+| General → Bit Order | MSB First | Matches the bit order used by the ST7735SV display controller. |
+| General → Callback | `spi_display_callback` | Handles SPI transfer-complete events used by the SPI display software layer. |
+| General → Bitrate | 25000000 | Configures a 25 MHz SPI bit rate for increased display data throughput. |
 
-## 6. Basic LED Dimming Sequence
+**Clock Polarity and Phase Selection**
 
-The Smooth LED Lighting Control module is responsible for transitioning one or more LED bulbs smoothly between predefined brightness levels.
+The SCI SPI clock polarity and phase settings must be selected together to match the display's required clock behavior. 
 
-Rather than continuously calculating PWM duty-cycle updates in software, the controller uses a precomputed dimming table together with GPT timers, DMAC transfers, and ELC events to automate brightness transitions with minimal CPU intervention. This hardware-assisted approach enables smooth, flicker-free dimming while reducing processor load.
+The TCXD015IWLON-1 requires the serial clock to remain low while idle, with data sampled on the rising edge (odd) and changed on the falling edge (even).
 
-The basic operation flow is as follows:
+For R_SCI_SPI, this behavior is satisfied when **CKPOL = 0** and **CKPH = 1**, as shown in the timing diagram below. In FSP, these register settings correspond to:
 
-![](../docs/images/basic_led_dimming_sequence.jpg "Basic Led Dimming Sequence")
+- **Clock Polarity:** Low when idle
+- **Clock Phase:** Data sampling on odd edge, data variation on even edge
 
-## 7. Module Layer Code and Demonstration Code
+<img src="images/sci_spi_polarity.jpg" alt="CKPH=1 and CPOL=0 give the SCI SPI settings for low idle, sampling on odd edge." width="700"/><br>
 
-The following table identifies which files are reusable Module layer code and which belong only to the reference or demo application layer.
+These settings ensure that each data bit is stable when sampled by the display.
 
-| Layer | Files | Purpose | Reuse Expectation |
-|---|---|---|---|
-| Module Layer | `src/rs_smooth_led_lighting/rs_smooth_led_lighting.c` | Lifecycle state machine; all public function entry points|
-| Module Layer | `src/rs_smooth_led_lighting/rs_smooth_led_lighting.h` | Public interface header — all public function prototypes | Include directly; do not modify |
-| Module Layer | `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_config.c` | Public functions to check module configuratutions|
-| Standard Config | `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_data_std_config.c/.h`|  Standard HAL instance definitions for the module| 
-| Preset Config | `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_data_fpb_ra4e2.c/.h` | Pre-built HAL instance definitions for FPB-RA4E2; aliased to FSP-generated instances where appropriate | Reference only — do not edit; for custom boards, use the FSP Stack Configurator instead
-| Reference App | `src/demo/rs_smooth_led_lighting_demo.c` | Full demonstration; CLI input/output|
+### 3.2.2 R_SCI_SPI Pin Config
 
-**Note:** The CLI code for printing and receiving user input via the serial terminal is entirely reference application code and is not part of the core module. When adapting this reference code, CLI input handling stays in your application layer.
+The following pin assignments connect the FPB-RA4E2 to the external display:
 
-## 8. Configuration Assumptions for the Reference Board
+| Display Signal | RA4E2 Pin | Configuration |
+|-|-|-|
+| SCK | P111 | SCK9 |
+| MISO | P110 | RXD9 |
+| MOSI | P109 | TXD9 |
+| CS | P301 | GPIO |
+| D/C | P302 | GPIO |
+| RESET | P303 | GPIO |
 
-The reference implementation targets the **FPB-RA4E2** with the following board-specific assumptions. These are reference assumptions for the demo hardware, not requirements for your application.
+<img src="images/arduino_ra4e2.jpg" alt="P111, P110, and P109 are routed to the Arduino shield's CK, MISO, and MOSI, respectively." width="600"/><br>
 
-| Resource | Reference Assumption | Notes |
-|---|---|---|
-| MCU | RA4E2 (Cortex-M33, 64-pin QFN, R7FA4E2B93CFM) | Primary development target |
-| GPT PWM | 3 channels | Control LED bulb brightness level (3 LED bulbs); **Refer to section #12 for more details** |
-| GPT Periodic | 1 channel | Control LED bulb fading |
-| DMAC | 6 channels | Control diming data transfer to PWM timer duty cycle registers |
-| UART channel | SCI0 (USB-Serial VCOM bridge via J-Link) | Schematic page 7: P410(RX)/P411(TX) |
-| UART baud rate | 115200 baud, async, 8N1 | VCOM USB-Serial bridge default |
+SCI SPI Channel 9, pin group B, routes SCK, MISO, and MOSI to the FPB-RA4E2 Arduino header.
 
-### Required Non-Default FSP Settings
+The remaining display control signals are configured as GPIO. The SCI SPI Channel 9 SS signal does not route to the required Arduino header connection, so **P301 is used as a software-controlled Chip Select**. The **Data/Command and Reset signals** are similarly controlled through GPIO using **P302 and P303**, respectively.
 
-The following FSP Stack Configurator settings must be configured correctly for the module to operate. These are values that differ from FSP defaults and must be set in `configuration.xml` when not using the preset configuration.
+This allows the SPI display software layer to control CS, D/C, and RESET independently of the SCI SPI peripheral.
 
-| Driver | Property | Required Value | Reason |
-|---|---|---|---|
-| `r_gpt/PWM`  | Pin Output Enable | Enabled | Required for PWM output enable |
-| `r_gpt/PWM` | Mode | Saw Wave PWM | Required for PWM Outputs |
-| `r_gpt/PWM` | Period | 4000 | Set PWM Output Frequency |
-| `r_gpt/PWM` | Period Unit| Hertz |Set period unit |
-| `r_gpt/PWM` | Duty Cycle Percent | 0| Initial setting for PWM duty cycle|
-| `r_gpt/PWM` | GTIOCA Output Enabled | True | PWM output enabled|
-| `r_gpt/PWM` | GTIOCA Stop Level | Pin Level Low| Initial setting for PWM output/Pin Level when stopping |
-| `r_gpt/PWM` | GTIOCA Output Enabled | True| PWM output enabled|
-| `r_gpt/PWM` | GTIOCB Stop Level | Pin Level Low| Initial setting for PWM output/Pin level when stopping |
-| `r_gpt/Periodic` | Mode | Periodic | Required for fading control |
-| `r_gpt/Periodic` | Period | 30 | Set fading control timer period|
-| `r_gpt/Periodic` | Period Unit| Raw Counts|Set fading control timer |
-| `r_gpt/Periodic/Count Up Source` | GPTx COUNTER OVERFLOW|  |Fading timer count up source trigger by PWM timer overflow event (mentioned above)|
-| `r_dmac` | Mode | Normal | Set mormal for the DMAC transfers |
-| `r_dmac` | Transfer Size | 4 bytes | Set transfer size to 4 bytes |
-| `r_dmac` | Destination Address Mode| Fixed | Set fixed address mode since the destination is PWM duty cycle register |
-| `r_dmac` | Source Address Mode| Offset addition |Set source offset address (Dimming data table)|
-| `r_dmac` | Numbers of Transfer| 1 | Set transfer number for each Fading timer trigger event |
-| `r_dmac` | Activation Source| GPTx COUNTER OVERFLOW | Transfer triggered by Fading control timer counter overflow |
-| `r_dmac` | Offset Value| 4 | Set offset address addition |
-| `r_dmac` |Callback| tx callback | Adding callback function for Transfer End, Only need one callback function for one dimming control instance|
-| `r_dmac` |Transfer End Interrupt Priority| Priority 2 | Set interrupt priority |
-| `r_sci_uart` | Name | g_uart_jlob_vcom | Module name ; must not be changed |
-| `r_sci_uart` | Channel | 0 | Slect UART channel, channel 0 connected to JLINK Virtual COM port on the reference board|
-| `r_sci_uart` | Callback | uart_jlob_vcom_callback | Module-owned callback; must not be changed | 
-| `r_sci_uart` | Operating mode | Asynchronous | Required for non-blocking UART write |
-| `r_sci_uart` | Baud rate | 115200 | Set baud rate |
+### 3.2.3 R_SCI_SPI Clock Config
 
-## 9. Public Functions — Where to Start
+The default FPB-RA4E2 clock configuration is sufficient for this project and does not require modification.
 
-All public functions use the naming pattern `rs_smooth_led_lighting_OperationName()` — a lowercase `rs_smooth_led_lighting_` prefix followed by an UpperCamelCase operation name. 
+In master mode, the SCI SPI peripheral uses **PCLKA** as the source clock and divides it to generate the SCK output.
 
-All functions return `fsp_err_t` and take a pointer to the control block as their first argument.
+Since the default clock configuration supports the **25 MHz SCI SPI bit rate** selected for this project,  no changes are required in the FSP Clock configuration tree.
 
-Build-time configuration macros and enumeration values use the all-uppercase `RS_SMOOTH_LED_LIGHTING_` form.
+# 4 Public Function Layer: rs_spi_display
+The spi display public functino layered **rs_spi_display** is detailed here.
 
-- Call the single entry point input function `rs_smooth_lighting_IntensitySet()` to set LED bulb dimming level after generating module configurations by calling the .
-- The alternative path to set LED bulb dimming level is as follows:\
-`rs_smooth_lighting_Open()` --> `rs_smooth_lighting_IntensityLevelSet()`.
+## 4.1 Source Files
 
-### 9.1. Single Entry Input Function
+The source files can be found in the repo's `/src` folder and are located in the e² studio project's `/src/rs_spi_display` folder.
 
-After the Smooth LED Lighting Control instance has been configured and initialized using the configuration generation functions **(Refer to section 9.5. Configuration Generation Functions - Call before rs_smooth_lighting_Open Function)**, the application typically interacts with the control module through a single runtime control function.
-This is the primary function used by the application to issue brightness-control commands and initiate smooth dimming transitions. The function accepts commands such as ON, OFF, LOW, MID, HIGH, FULL_ON, BRIGHTER, and DIMMER, and automatically performs the required fade operation.
+| File | Contents |
+|-|-|
+| `rs_spi_display.c` | Contains the public-function definitions for the **rs_spi_display** layer, along with internal helper functions. |
+| `rs_spi_display.h` | Contains the public data and function declarations for the **rs_spi_display** layer. Any application files calling the public functions need to include this file. |
+| `rs_spi_display_ST7735SV.h` | Contains the ST7735SV display controller-specific command definitions used by the **rs_spi_display** layer. |
+| `rs_spi_display_demo.c` | Application layer which uses the public functions to demonstrate operation of the SPI display, including filling the display with a single color and drawing graphical content from a framebuffer. |
+| `config/rs_spi_display_config.c` | Contains the configuration generation used to initialize the **rs_spi_display** control structure for the selected hardware configuration. |
+| `config/rs_spi_display_data_fpb_ra4e2_TCXD015IWLON.c` | Pre-configured data for the FPB-RA4E2 and TCXD015IWLON display hardware combination. |
+| `config/rs_spi_display_data_fpb_ra4e2_TCXD015IWLON.h` | Contains the declarations and supporting data required for the FPB-RA4E2 and TCXD015IWLON display configuration. |
 
-#### Function Prototype
+> ℹ To use the **rs_spi_display** layer, copy `rs_spi_display.c`, `rs_spi_display.h`, and the required display controller header into the target project's source folder. The appropriate files from the `config` folder should also be included for the target hardware configuration. Include `rs_spi_display.h` in each application file that uses the layer.
+
+## 4.2 Public Data
+The following macros are defined in the rs_spi_display.h file and support the public functions.
+
+### 4.2.1 Macros
+
+The following macros are defined in the `rs_spi_display.c` file and support the public functions.
+
+**SPI Transfer**
+
+| Name | Value | Use |
+|-|-|-|
+| RS_SPI_DISPLAY_TRANSFER_TIMEOUT | 1000000U | Timeout count used while waiting for an SPI transfer to complete. |
+
+**Display Initialization**
+
+| Name | Value | Use |
+|-|-|-|
+| RS_SPI_DISPLAY_USE_DELAY | 0x80 | Identifies initialization commands that require a delay after execution. |
+| RS_SPI_DISPLAY_DELAY_120_MS | 120 | Provides a 120 ms delay during display initialization. |
+| RS_SPI_DISPLAY_DELAY_50_MS | 50 | Provides a 50 ms delay during display initialization. |
+| RS_SPI_DISPLAY_DELAY_10_MS | 10 | Provides a 10 ms delay during display initialization. |
+
+**Display Resolution**
+
+| Name | Value | Use |
+|-|-|-|
+| RS_SPI_DISPLAY_MIN_X_RES | 8 | Minimum supported horizontal display resolution. |
+| RS_SPI_DISPLAY_MIN_Y_RES | 8 | Minimum supported vertical display resolution. |
+| RS_SPI_DISPLAY_MAX_X_RES | 480 | Maximum supported horizontal display resolution. |
+| RS_SPI_DISPLAY_MAX_Y_RES | 480 | Maximum supported vertical display resolution. |
+
+**RGB565 Colors**
+
+| Name | Value | Use |
+|-|-|-|
+| RS_SPI_DISPLAY_RGB565_RED | 0xF800 | RGB565 value for red. |
+| RS_SPI_DISPLAY_RGB565_GREEN | 0x07E0 | RGB565 value for green. |
+| RS_SPI_DISPLAY_RGB565_BLUE | 0x001F | RGB565 value for blue. |
+| RS_SPI_DISPLAY_RGB565_YELLOW | 0xFFE0 | RGB565 value for yellow. |
+| RS_SPI_DISPLAY_RGB565_PURPLE | 0xF81F | RGB565 value for purple. |
+| RS_SPI_DISPLAY_RGB565_CYAN | 0x07FF | RGB565 value for cyan. |
+| RS_SPI_DISPLAY_RGB565_WHITE | 0xFFFF | RGB565 value for white. |
+| RS_SPI_DISPLAY_RGB565_BLACK | 0x0000 | RGB565 value for black. |
+| RS_SPI_DISPLAY_NUM_DEF_COLORS | 8 | Number of predefined RGB565 colors provided by the layer. |
+| RS_SPI_DISPLAY_RGB565_BYTES_PER_PIXEL | 2 | Number of bytes used to represent one RGB565 pixel. |
+
+### 4.2.2 Display Device Configuration
+
+The type *rs_spi_display_device_cfg_t* describes the hardware-specific configuration of an external SPI LCD or OLED display. This allows the **rs_spi_display** layer to support different display devices and controllers through a common configuration structure.
+
+> ℹ The application must define a const *rs_spi_display_device_cfg_t* and initialize the members for the selected display hardware and controller.
+
+> ℹ The initialization sequence must contain the commands, arguments, and delays required by the selected display controller. A complete initialization sequence for the TCXD015IWLON display used by this example project is provided.
+
+| Member Name | Type | Use |
+|-|-|-|
+| reset_pinout | bsp_io_port_pin_t | GPIO pin connected to the display reset signal. |
+| reset_active_lvl | bsp_io_level_t | GPIO level used to assert the display reset signal. |
+| reset_inactive_lvl | bsp_io_level_t | GPIO level used to release the display reset signal. |
+| reset_delay_ms | uint16_t | Required reset delay in milliseconds. |
+| chip_select_pinout | bsp_io_port_pin_t | GPIO pin connected to the display chip-select signal. |
+| cs_active_lvl | bsp_io_level_t | GPIO level used to select the display. |
+| cs_inactive_lvl | bsp_io_level_t | GPIO level used to deselect the display. |
+| data_command_pinout | bsp_io_port_pin_t | GPIO pin connected to the display data/command signal. |
+| data_lvl | bsp_io_level_t | GPIO level used when transmitting display data. |
+| command_lvl | bsp_io_level_t | GPIO level used when transmitting display commands. |
+| write_gddram_command | uint8_t | Display controller command used to begin writing pixel data to GDDRAM. |
+| canvas_x_resolution | uint16_t | Horizontal resolution of the display canvas in pixels. |
+| canvas_y_resolution | uint16_t | Vertical resolution of the display canvas in pixels. |
+| p_display_init_sequence | const uint8_t * | Pointer to the display controller initialization command sequence. |
+
+**Display Initialization Sequence**
+
+The *p_display_init_sequence* member points to the command sequence used to initialize the display controller. The **rs_spi_display** initialization function expects the sequence in the following format:
+
+```text
+N,                              Number of commands in the sequence
+
+CMD1,                           Command
+    n | Delay?,                 Number of arguments and optional delay flag
+    arg1, arg2, ..., argn,      Command arguments
+    delay_ms,                   Delay duration, if required
+
+CMD2,
+    n | Delay?,
+    arg1, ..., argn,
+    delay_ms,
+
+...
+
+CMDN, ...
+```
+
+The first byte specifies the total number of commands in the sequence. Each command is followed by the number of associated arguments and the argument data.
+
+`RS_SPI_DISPLAY_USE_DELAY` can be combined with the argument count to indicate that a delay is required after sending the command. When set, the byte following the command arguments specifies the delay duration in milliseconds.
+
+```text
+n | RS_SPI_DISPLAY_USE_DELAY
+```
+
+This format allows the initialization sequence required by the selected display controller to be provided through the device configuration without changing the **rs_spi_display** initialization function.
+
+### 4.2.3 SPI Display Control Block
+
+The type *rs_spi_display_ctrl_t* provides a control block for the **rs_spi_display** functions. It contains the SPI bus instance, external display device configuration, and runtime data used by the layer.
+
+To guarantee proper operation of the **rs_spi_display** layer, application code should not directly modify members of an *rs_spi_display_ctrl_t* instance.
+
+| Member Name | Type | Use |
+|-|-|-|
+| open | bool | Current state of the SPI display instance. |
+| spi_bus_ctrl | sci_spi_instance_ctrl_t | SRAM control structure used by the SCI SPI HAL. |
+| spi_bus_cfg | spi_cfg_t | SRAM copy of the SPI configuration used by the SCI SPI HAL. |
+| spi_bus_cfg_extend | sci_spi_extended_cfg_t | SRAM copy of the extended configuration used by the SCI SPI HAL. |
+| spi_bus | spi_instance_t | SPI instance containing the control, configuration, and interface pointers used to access the SCI SPI HAL. |
+| p_device | const rs_spi_display_device_cfg_t * | Pointer to the display device configuration described in Section 4.2.2. |
+| canvas_pixel_count | uint32_t | Total number of pixels in the configured display canvas. This value is calculated when the display is opened from the configured X and Y resolutions. |
+
+The TCXD015IWLON demo application creates a control instance for the display:
 
 ```c
-rs_smooth_lighting_IntensitySet(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl, 
-                                const uint16_t * p_dimming_target)
+rs_spi_display_ctrl_t g_tcxd015iwlon_ctrl;
 ```
 
-| Parameter | Description |
-|---|---|
-| p_bulb_ctr | Pointer to the Smooth LED Lighting Control instance |
-| p_dimming_target | Pointer to a variable containing the target intensity values for LED bulbs |
+> ℹ The application must define an *rs_spi_display_ctrl_t* instance for each display. The control instance is passed to the **rs_spi_display** public functions and should not be modified directly by the application.
 
-| Return Value | Description |
-|---|---|
-| FSP_SUCCESS | Intensity values were successfully applied |
-| FSP_ERR_INVALID_POINTER | p_bulb_ctrl or p_dimming_target is NULL|
-| FSP_ERR_NOT_INITIALIZED | Failed to apply the requested intensity values |
-| Other FSP error codes | An error occurred while opening or configuring peripheral resources|
+## 4.3 Display Controller Library
 
-### 9.2. ISR Callback Function
+The TCXD015IWLON display used in this example project is controlled by the ST7735SV display controller. The `rs_spi_display_ST7735SV.h` file provides the controller-specific command definitions, configuration values, and initialization data required by the **rs_spi_display** layer.
 
-**Note**: An DMAC ISR callback must be implemented at the application level to update the dimming state when a dimming command completes. In the example below, `g_bulb_ctrl` represents the Smooth LED Lighting Control instance.
+The library includes:
+
+- **Command definitions** – Defines the ST7735SV command set used for display control, configuration, memory access, and status operations.
+- **D/CX signal levels** – Defines the active data and command logic levels for the D/CX signal.
+- **CS signal levels** – Defines the active and inactive logic levels for the CS signal.
+- **RESET signal levels and timing** – Defines the active and inactive logic levels for the RESET signal and the required reset delay.
+
+These definitions are used by the display device configuration and **rs_spi_display** functions, keeping controller-specific requirements separate from the reusable display layer.
+
+For complete command descriptions, register definitions, and controller specifications, refer to the [ST7735SV Datasheet](https://datasheet4u.com/pdf/1518418/ST7735SV.pdf). 
+
+## 4.4 Public Functions
+
+The public functions provide configuration, initialization, communication, and graphics operations for the **rs_spi_display** layer.
+
+> ℹ To use the functions in an application, include the **rs_spi_display** source and header files in the target project and include `rs_spi_display.h` in each application file that uses the layer.
+
+**Configuration Functions**
+
+| Function | Module State | Description |
+|-|-|-|
+| `rs_spi_display_ConfigGen(rs_spi_display_ctrl_t *, const spi_instance_t *)` | Closed | Copies the selected FSP SPI instance configuration into the display control block and builds the SPI instance used by the layer. |
+| `rs_spi_display_ConfigCheck(rs_spi_display_ctrl_t *)` | Closed | Verifies that the SPI configuration and instance in the display control block were generated correctly. |
+
+**Module Control**
+
+| Function | Module State | Description |
+|-|-|-|
+| `rs_spi_display_Open(rs_spi_display_ctrl_t *, const rs_spi_display_device_cfg_t *)` | Closed | Opens the SPI display layer, validates the display configuration, assigns the external display configuration, and opens the SCI SPI bus. |
+| `rs_spi_display_Close(rs_spi_display_ctrl_t *)` | Open | Closes the SCI SPI bus used by the display layer. |
+
+**Display Communication**
+
+| Function | Module State | Description |
+|-|-|-|
+| `rs_spi_display_SendInitSequence(rs_spi_display_ctrl_t *, const uint8_t *)` | Open | Performs a hardware reset and sends the specified display initialization command sequence. |
+| `rs_spi_display_SendCommand(rs_spi_display_ctrl_t *, uint8_t)` | Open | Sends an 8-bit command to the external display. |
+| `rs_spi_display_SendData(rs_spi_display_ctrl_t *, uint8_t)` | Open | Sends an 8-bit data value to the external display. |
+
+**Graphics**
+
+| Function | Module State | Description |
+|-|-|-|
+| `rs_spi_display_FillScreen(rs_spi_display_ctrl_t *, uint16_t)` | Open | Fills the complete display canvas with a specified 16-bit RGB565 color. |
+| `rs_spi_display_DrawColoredBars(rs_spi_display_ctrl_t *)` | Open | Draws eight horizontal RGB565 color bars across the display using the predefined color lookup table. |
+| `rs_spi_display_DrawFramebuffer(rs_spi_display_ctrl_t *, const uint16_t *)` | Open | Draws an RGB565 framebuffer across the configured display canvas. |
+
+**Error Returns**
+
+The public functions return an `fsp_err_t` value to indicate successful operation or an error from the **rs_spi_display** layer or underlying SPI driver.
+
+| Error | Description |
+|-|-|
+| `FSP_SUCCESS` | The function completed successfully. |
+| `FSP_ERR_INVALID_POINTER` | An invalid or NULL pointer was provided. |
+| `FSP_ERR_INVALID_ARGUMENT` | The provided display configuration contains an invalid setting. |
+| `FSP_ERR_ALREADY_OPEN` | The SPI display instance is already open. |
+| `FSP_ERR_NOT_OPEN` | The SPI display instance is not open. |
+| `FSP_ERR_TIMEOUT` | An SPI transfer did not complete before the transfer timeout expired. |
+
+> ℹ Functions that perform SPI operations can also return errors propagated from the underlying FSP SPI driver.
+
+### 4.4.1 rs_spi_display_Open()
+
+Opens and initializes an instance of the **rs_spi_display** layer.
+
+**Valid Module State:** Closed
 
 ```c
-void tx_callback(dmac_callback_args_t * p_args)
+fsp_err_t rs_spi_display_Open(
+    rs_spi_display_ctrl_t * p_spi_display_ctrl,
+    const rs_spi_display_device_cfg_t * p_external_display_cfg);
+```
+
+The function validates the display configuration, assigns it to the control block, calculates the canvas pixel count, and opens the configured SPI bus.
+
+> ℹ `rs_spi_display_Open()` opens the SPI interface but does not initialize the external display controller. Call `rs_spi_display_SendInitSequence()` after opening the layer to reset and initialize the display.
+
+### 4.4.2 rs_spi_display_Close()
+
+Closes an open instance of the **rs_spi_display** layer.
+
+**Valid Module State:** Open
+
+```c
+fsp_err_t rs_spi_display_Close(
+    rs_spi_display_ctrl_t * p_spi_display_ctrl);
+```
+The function validates the display instance, sets CS to its inactive level, closes the SCI SPI bus, and returns the **rs_spi_display** control block to the closed state.
+
+### 4.4.3 rs_spi_display_SendInitSequence()
+
+Resets the external display and sends its configured initialization sequence.
+
+**Valid Module State:** Open
+
+```c
+fsp_err_t rs_spi_display_SendInitSequence(
+    rs_spi_display_ctrl_t * p_spi_display_ctrl,
+    const uint8_t * addr);
+```
+
+The function performs a hardware reset of the external display and processes the initialization sequence described in Section 4.2.2.
+
+The function asserts and releases RESET using the configured delay, then processes each command in the initialization sequence. Each command is sent with its associated data arguments and optional delay. CS remains active while the initialization sequence is processed and returns inactive when complete.
+
+> ℹ The initialization sequence is display-controller dependent. The TCXD015IWLON configuration provided with this project includes the initialization sequence required by its ST7735SV display controller.
+
+### 4.4.4 rs_spi_display_SendCommand()
+
+Sends an 8-bit command to the external display.
+
+**Valid Module State:** Open
+
+```c
+fsp_err_t rs_spi_display_SendCommand(
+    rs_spi_display_ctrl_t * p_spi_display_ctrl,
+    uint8_t command);
+```
+
+The function sends a single 8-bit command to the external display. D/CX is set to the configured command level and CS is asserted for the SPI transfer, then returned to its inactive level when the transfer completes.
+
+This function can be used to send controller-specific commands directly to the external display.
+
+### 4.4.5 rs_spi_display_SendData()
+
+Sends an 8-bit data value to the external display.
+
+**Valid Module State:** Open
+
+```c
+fsp_err_t rs_spi_display_SendData(
+    rs_spi_display_ctrl_t * p_spi_display_ctrl,
+    uint8_t data);
+```
+The function sends a single 8-bit data value to the external display. D/CX is set to the configured data level and CS is asserted for the SPI transfer, then returned to its inactive level when the transfer completes.
+
+This function can be used with `rs_spi_display_SendCommand()` to send command-specific arguments or other 8-bit data directly to the external display.
+
+### 4.4.6 rs_spi_display_FillScreen()
+
+Fills the entire display canvas with a single 16-bit RGB565 color.
+
+**Valid Module State:** Open
+
+```c
+fsp_err_t rs_spi_display_FillScreen(
+    rs_spi_display_ctrl_t * p_spi_display_ctrl,
+    uint16_t color);
+```
+
+The function writes the specified RGB565 color value to every pixel in the configured display canvas. Each 16-bit RGB565 color is transmitted as two 8-bit SPI transfers, most significant byte first.
+
+This function can be used to clear the display to a known color or draw a solid-color background.
+
+### 4.4.7 rs_spi_display_DrawColoredBars()
+
+Draws eight horizontal RGB565 color bars across the display canvas.
+
+**Valid Module State:** Open
+
+```c
+fsp_err_t rs_spi_display_DrawColoredBars(
+    rs_spi_display_ctrl_t * p_spi_display_ctrl);
+```
+
+The function calculates the height of each color bar from the configured display resolution, then writes the predefined RGB565 color lookup table across the display canvas as horizontal bars.
+
+Each RGB565 color is transmitted as two 8-bit SPI transfers, most significant byte first.
+
+This function provides a simple visual test of display initialization, SPI communication, and RGB565 color output.
+
+### 4.4.8 rs_spi_display_DrawFramebuffer()
+
+Draws a complete RGB565 framebuffer to the configured display canvas.
+
+**Valid Module State:** Open
+
+```c
+fsp_err_t rs_spi_display_DrawFramebuffer(
+    rs_spi_display_ctrl_t * p_spi_display_ctrl,
+    const uint16_t * p_framebuffer);
+```
+
+The function writes an RGB565 framebuffer to the external display. Each 16-bit pixel is transmitted as two 8-bit SPI transfers, most significant byte first.
+
+> ℹ The framebuffer is expected to use RGB565 encoding and match the configured display resolution.
+
+### 4.4.9 Configuration Functions
+
+The configuration functions prepare and validate the SPI configuration stored in the *rs_spi_display_ctrl_t* control block.
+
+**rs_spi_display_ConfigGen()**
+
+```c
+fsp_err_t rs_spi_display_ConfigGen(
+    rs_spi_display_ctrl_t * p_spi_display_ctrl,
+    const spi_instance_t * p_spi_display_bus);
+```
+
+Copies the selected FSP SPI instance configuration into the display control block and builds the SPI instance used by the **rs_spi_display** layer.
+
+**rs_spi_display_ConfigCheck()**
+
+```c
+fsp_err_t rs_spi_display_ConfigCheck(
+    rs_spi_display_ctrl_t * p_spi_display_ctrl);
+```
+
+Verifies that the SPI instance correctly references the control, configuration, and extended configuration structures stored in the display control block.
+
+> ℹ These functions allow either the provided preset SPI configuration or the project's FSP-generated SPI configuration to be prepared for use by the **rs_spi_display** layer.
+
+### 4.4.10 Internal Functions
+
+The following functions support GPIO control and SPI transfer handling within the **rs_spi_display** layer and are not intended to be called directly by the application.
+
+| Function | Use |
+|-|-|
+| `rs_spi_display_pin_set()` | Sets a display control GPIO pin to the specified logic level. |
+| `rs_spi_display_wait_tx_complete()` | Waits for the current SPI transfer to complete and returns `FSP_ERR_TIMEOUT` if the transfer does not complete within the configured timeout. |
+| `rs_spi_display_write_data_byte()` | Writes a single 8-bit data value over SPI and waits for the transfer to complete. |
+| `spi_display_callback()` | SCI SPI callback that sets the transfer-complete flag when an `SPI_EVENT_TRANSFER_COMPLETE` event occurs. |
+
+The SPI callback and transfer-complete flag provide synchronization between the FSP SCI SPI driver and the **rs_spi_display** transfer functions.
+
+## 4.5 Demo Application Layer
+
+The SPI display demo application is defined in `rs_spi_display_demo.c`. The application provides the device configuration and initialization sequence for the TCXD015IWLON display used by the example project.
+
+**TCXD015IWLON Device Configuration**
+
+The demo defines the *rs_spi_display_device_cfg_t* instance with the GPIO control signals, ST7735SV signal levels, GDDRAM write command, display resolution, and initialization sequence required by the TCXD015IWLON display.
+
+```c
+const rs_spi_display_device_cfg_t g_tcxd015iwlon_cfg =
 {
-    FSP_PARAMETER_NOT_USED(p_args);
-
-    /* Update dimming/LED stage */
-    g_bulb_ctrl.led_dimming_info.led_dimming_stage.led_stage = 
-    g_bulb_ctrl.led_dimming_info.led_dimming_stage.led_target;
-}
-```
-### 9.3. Operational Function and Lifecycle Functions
-
-### 9.3.1. Lifecycle Functions
-
-| Function | Valid States | Description |
-|---|---|---|
-| `rs_smooth_lighting_Open()` | CLOSED | Initialize; open ELC, GPT timers, DMAC transfers |
-| `rs_smooth_lighting_Close()` | OPEN, STOPPED | Release all opened resources |
-
-### 9.3.1.1 rs_smooth_lighting_Open
-
-Opens and initializes all FSP modules required by the Smooth LED Lighting control instance. It also configures the DMAC source and destination addresses required for automatic PWM duty-cycle updates from the dimming tables.
-Once initialization is complete, all PWM timers are started and the control instance is marked as open and ready for dimming operations.
-
-#### Function Prototype
-
-```c
-fsp_err_t rs_smooth_lighting_Open(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl)
-```
-
-| Parameter | Description |
-|---|---|
-| p_bulb_ctr | Pointer to the Smooth LED Lighting Control instance |
-
-| Return Values | Description |
-|---|---|
-| FSP_SUCCESS | All required FSP modules were successfully opened and initialized | 
-| FSP_ERR_INVALID_POINTER | The control instance pointer is NULL.
-| Other FSP error codes | Returned by an underlying FSP driver during initialization |
-
-### 9.3.1.2 rs_smooth_lighting_Close
-
-Closes and releases all FSP modules associated with a Smooth LED Lighting control instance.
-
-#### Function Prototype
-
-```c
-fsp_err_t rs_smooth_lighting_Close(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl)
-```
-
-| Parameter | Description |
-|---|---|
-| p_bulb_ctr | Pointer to the Smooth LED Lighting Control instance |
-
-| Return Values | Description |
-|---|---|
-| FSP_SUCCESS | All module resources were successfully closed |
-| FSP_ERR_INVALID_POINTER | The control instance pointer is NULL |
-| FSP_ERR_NOT_OPEN | The Smooth LED Lighting instance has not been opened |
-| Other FSP error codes | Returned by an underlying FSP driver during the close operation | 
-
-### 9.3.2. Operational Functions
-
-| Function | Valid States | Description |
-|---|---|---|
-| `rs_smooth_lighting_IntensitySet()` | OPEN, CLOSED | Single-entry input function. Call this function after generating the module configurations (refer to Section 9.1, Single Entry Input Function). |
-| `rs_smooth_lighting_IntensityLevelSet()` | OPENED | Sets the LED bulb dimming level. |
-
-### 9.3.2.1. rs_smooth_lighting_IntensityLevelSet
-
-Sets a new LED brightness target and initiates a smooth transition from the current brightness level to the requested target level.
-
-#### Function Prototype
-
-```c
-fsp_err_t rs_smooth_lighting_IntensityLevelSet(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl,
-                                               const uint16_t * p_dimming_target)
-```
-
-| Parameter | Description |
-|---|---|
-| p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance |
-| p_dimming_target | Pointer to the target brightness level |
-
-
-| Return Values | Description |
-|---|---|
-| FSP_SUCCESS | The new brightness target was successfully configured | 
-| FSP_ERR_INVALID_POINTER | One or more input pointers are NULL | 
-| FSP_ERR_NOT_OPEN | The Smooth LED Lighting instance has not been opened |
-| Other FSP error codes	| Returned by the underlying GPT or DMAC drivers |
-
-### 9.4. Public Function State Gating
-
-| Public Function | CLOSED | OPEN |
-|---|---|---|
-| `rs_smooth_lighting_IntensitySet` | ✓ | ✓ |
-| `rs_smooth_lighting_Open()` | ✓ | ERR_ALREADY_OPEN |
-| `rs_smooth_lighting_IntensityLevelSet` | ✓ | ✓ |
-| `rs_smooth_lighting_Close()` | FSP_ERR_NOT_OPEN | ✓ |
-| `rs_smooth_lighting_ConfigSizeGet()` | ✗ | ✗ |
-
-### 9.5. Configuration and Query Functions - Call before rs_smooth_lighting_Open Function
-
-The Smooth LED Lighting Control module provides a set of public function that generate, validate the resources required for smooth LED dimming operation. These functions simplify application development by linking the necessary dimming tables, verifying hardware resource assignments, and configuring the control instance before operation.
-
-Call the following functions to generate the Smooth LED Lighting module configuration structures:
-
-- `rs_smooth_lighting_CommonConfigGen()`
-- `rs_smooth_lighting_ControlConfigGen()`
-
-After the configuration structures have been generated, use the following validation functions to verify that all required module settings and resources are configured correctly:
-
-- `rs_smooth_lighting_GPTFadingConfigCheck()`
-- `rs_smooth_lighting_GPTLEDConfigCheck()`
-- `rs_smooth_lighting_TXInfoExtConfigCheck()`
-- `rs_smooth_lighting_TXInfoExtConfigCheck()`
-- `rs_smooth_lighting_GenericPointerCheck()`
-
-These validation functions help detect missing or incorrect configurations before the Smooth LED Lighting module is initialized and executed.
-
-### 9.5.1. rs_smooth_lighting_CommonConfigGen
-
-Generates and initializes the common configurations required by a Smooth LED Lighting control instance, including  the fading timer (GPT) and Event Link Controller (ELC) configurations. It also stores references to the warm-color and cool-color dimming tables used during LED brightness transitions.
-
-#### Function Prototype
-```c
-/* Call once before rs_smooth_lighting_Open() */
-fsp_err_t rs_smooth_lighting_CommonConfigGen(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl, 
-                                             const timer_instance_t * p_gpt_fade,
-                                             const elc_instance_t * p_elc, 
-                                             void * const p_dimming_warm_color, 
-                                             void * const p_dimming_cool_color);
-```
-
-| Parameter | Description |
-|---|---|
-| p_bulb_ctrl | Pointer to the Smooth LED Lighting Control instance |
-| p_gpt_fade | Pointer to the GPT timer instance used as the fading control timer |
-| p_elc | Pointer to the ELC instance used to link hardware events |
-| p_dimming_warm_color | Pointer to the warm-color dimming table |
-| p_dimming_cool_color | Pointer to the cool-color dimming table |
-
-| Return Values | Description |
-|---|---|
-| FSP_SUCCESS | Configuration successfully generated | 
-| FSP_ERR_INVALID_POINTER | One or more input pointers are NULL |
-
-### 9.5.2. rs_smooth_lighting_ControlConfigGen
-
-Generates and initializes the PWM timer and DMAC transfer configurations for an LED bulb within a Smooth LED Lighting control instance.
-
-#### Function Prototype
-```c
-fsp_err_t rs_smooth_lighting_ControlConfigGen(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl, 
-                                              const timer_instance_t * const p_gpt_led, 
-                                              const transfer_instance_t * const p_tx_warm_color, 
-                                              const transfer_instance_t * const p_tx_cool_color);
-```
-
-| Parameter | Description |
-|---|---|
-| p_bulb_ctr | Pointer to the Smooth LED Lighting Control instance |
-| p_gpt_led | Pointer to the GPT PWM timer instance used to drive the LEDs |
-| p_tx_warm_color | Pointer to the DMAC transfer instance used to update the warm-color PWM duty cycle |
-| p_tx_cool_color | Pointer to the DMAC transfer instance used to update the cool-color PWM duty cycle |
-
-| Return Values | Description |
-|---|---|
-| FSP_SUCCESS | Configuration successfully generated | 
-| FSP_ERR_INVALID_POINTER | One or more input pointers are NULL |
-
-### 9.5.3. rs_smooth_lighting_TXInfoExtConfigCheck
-
-Verifies that the DMAC transfer information and extended DMAC configurations generated by the Smooth LED Lighting module match the expected reference configuration.
-
-#### Function Prototype
-
-```c
-fsp_err_t rs_smooth_lighting_TXInfoExtConfigCheck(
-                                            led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl, 
-                                            const transfer_info_t * p_std, 
-                                            const dmac_extended_cfg_t * p_ext_cfg);
-```
-
-| Parameter | Description |
-|---|---|
-| p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance containing the generated DMAC configurations |
-| p_std | Pointer to the reference DMAC transfer information structure |
-| p_ext_cfg | Pointer to the reference DMAC extended configuration structure |
-
-
-| Return Values | Description |
-|---|---|
-| FSP_SUCCESS | All DMAC configurations are valid and match the reference configuration |
-| FSP_ERR_INVALID_POINTER |One or more input pointers are NULL, or no callback function is configured |
-| FSP_ERR_INVALID_MODE | One or more DMAC configuration parameters do not match the reference configuration |
-
-### 9.5.4. rs_smooth_lighting_GPTFadingConfigCheck
-
-Verifies that the fading timer configurations generated by the Smooth LED Lighting module match the expected reference GPT timer configuration.
-
-#### Function Prototype
-
-```c
-fsp_err_t rs_smooth_lighting_GPTFadingConfigCheck(
-                                            led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl, 
-                                            const timer_cfg_t * p_std);
-```
-
-|Parameter | Description|
-|---|---|
-| p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance containing the generated fading timer configuration |
-| p_std	| Pointer to the reference GPT fading timer configuration |
-
-| Return Value | Description |
-|---|---|
-| FSP_SUCCESS | The generated fading timer configuration is valid and matches the reference configuration.
-| FSP_ERR_INVALID_POINTER | One or more input pointers are NULL |
-| FSP_ERR_INVALID_MODE | One or more fading timer configuration settings are invalid or do not match the reference configuration |
-
-### 9.5.5. rs_smooth_lighting_GPTLEDConfigCheck
-
-Verifies that the GPT PWM timer configurations generated by the Smooth LED Lighting module match a known-good reference configuration.
-
-#### Function Prototype
-
-```c
-fsp_err_t rs_smooth_lighting_GPTLEDConfigCheck(
-                                               led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl,
-                                               const timer_cfg_t * p_std,
-                                               const gpt_extended_cfg_t * p_ext_std);
-```
-
-| Parameter | Description |
-|---|---|
-| p_bulb_ctrl |	Pointer to the Smooth LED Lighting control instance containing the generated PWM timer configurations |
-| p_std | Pointer to the reference GPT timer configuration |
-| p_ext_std| Pointer to the reference GPT extended configuration |
-
-| Return Value | Description |
-|---|---|
-| FSP_SUCCESS | All PWM timer configurations match the reference configuration |
-| FSP_ERR_INVALID_POINTER |	One or more input pointers are NULL |
-| FSP_ERR_INVALID_MODE | One or more PWM timer configuration fields do not match the reference configuration |
-
-### 9.5.6. rs_smooth_lighting_GenericPointerCheck
-
-Validates that two pointer addresses are identical.
-
-#### Function Prototype
-
-```c                                               
-fsp_err_t rs_smooth_lighting_GenericPointerCheck(void * const p_src_api, void * const p_dest_api);
-```
-
-|Parameter | Description |
-|---|---|
-| p_src_api | Pointer to the expected source object, API block, or configuration structure |
-| p_dest_api | Pointer to the destination object or configuration reference being validated |
-
-| Return Value | Description |
-|---|---|
-| FSP_SUCCESS | Both pointers are valid and reference the same address |
-|FSP_ERR_INVALID_POINTER |One or both input pointers are NULL, or the pointer addresses do not match |
-
-### 9.6. Support Function
-
-### 9.6.1. rs_smooth_lighting_ConfigSizeGet
-
-Returns the memory size of a Smooth LED Lighting control instance.
-
-#### Function Prototype
-
-```c
-fsp_err_t rs_smooth_lighting_ConfigSizeGet(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl,
-                                            size_t * const size);
-```
-
-|Parameter | Description |
-|---|---|
-| p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance |
-| size | Pointer to a variable that receives the size of the configuration structure in bytes|
-
-| Return Value | Description |
-|---|---|
-| FSP_SUCCESS | The configuration size was successfully returned |
-| FSP_ERR_INVALID_POINTER | One or more input pointers are NULL | 
-
-## 10. Reference Application
-
-These files demonstrate the module but are not intended for direct reuse. They contain board-specific and demo-specific scaffolding. Use them as a starting point and replace what you don't need.
-
-| File | Adaptation Guidance |
-|---|---|
-| `src/rs_smooth_led_lighting_demo/demo/rs_smooth_led_lighting_demo.c` | Starting point for your CLI commands and ISR callback; replace or heavily adapt |
-| `src/hal_entry.c` | FSP aplication entry point|
-
-### 10.1. FSP-Generated Files — Do Not Edit Manually
-
-| Directory | Notes |
-|---|---|
-| `ra/` | FSP-generated drivers, middleware, CMSIS, and board support; regenerate via e2studio FSP tooling when changing `configuration.xml` |
-| `ra_gen/`| Auto-generated by FSP Stack Configurator; overwritten on every re-generation |
-
-### 10.2. Adopting a Newer Release
-
-This module is delivered as reference source code. Once you incorporate and modify it, the modified implementation becomes **your own**. Future updates to the module may require manual review and merge against your copy.
-
-**What typically changes between releases:**
-- Core source files (`src/rs_smooth_led_lighting/rs_smooth_led_lighting.c`, `src/rs_smooth_led_lighting/rs_smooth_led_lighting`),  may receive bug fixes, new features, or FSP version compatibility updates.
-- Public headers (`src/rs_smooth_led_lighting/rs_smooth_led_lighting.h`) may add new public functions or extend existing structures. Additions are generally backward-compatible; removals or signature changes are not.
-- `src/rs_smooth_led_lighting/rs_smooth_led_lighting.h` constants may gain new `#ifndef`-guarded defaults. Your existing overrides continue to take precedence without modification.
-- Preset config files may be updated for new FSP releases or corrected for hardware errata.
-
-**Recommended merge process:**
-
-1. Diff the updated core files against your local copies.
-2. Apply upstream changes selectively, preserving any application-specific modifications.
-3. Review the updated `src/rs_smooth_led_lighting/rs_smooth_led_lighting.h`for interface changes; update call sites in your application accordingly.
-4. Rebuild and retest on target hardware.
-
-**Note:** Releases do not need to track every minor FSP release automatically. Confirm the supported FSP version in the release notes before upgrading. If the FSP version changes between your baseline and the update, rerun the FSP Stack Configurator to regenerate `ra_gen` content for the new FSP version.
-
-## 11. Adapting to Your Board
-
-### 11.1. Configuration Path Options
-
-The module supports two ways to supply hardware configuration, selected by `RS_SMOOTH_LED_LIGHTING_PRESET_CFG_USE` in the demonstration project build options.
-
-### 11.1.1. Preset Configuration Path (`RS_SMOOTH_LED_LIGHTING_PRESET_CFG_USE= 1`)  
-
-Pre-built HAL instance definitions for the FPB-RA4E2 are provided in:
-- `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_data_fpb_ra4e2.c`
-- `src/rs_smooth_led_lighting/config/rs_smooth_led_lighting_data_fpb_ra4e2.h`
-
-Using these pre-configured HAL instances, the project can be built and executed without manually adding or configuring the ELC, GPT, and DMAC modules in the FSP Stack Configurator.
-
-However, the following FSP components must still be enabled in the **FSP Component Configuration**:
-
-- r_elc
-- r_dmac
-- r_gpt
-
-In addition, a DMAC transfer-complete interrupt event must be added manually:
-
-- Open **FSP Interrupt Configuration**.
-- Select **New User Event**.
-- Choose **DMAC1 INT (DMAC1 transfer end)**.
-- Enter the following ISR name:
-  - **dmac_int_isr**.
-
-This pre-configured setup is recommended for the initial evaluation of the Smooth LED Lighting Controller on the FPB-RA4E2. When using the preset configuration path, locate and set the following configuration options in the CMakeLists.txt:
-
-- `RS_SMOOTH_LED_LIGHTING_PRESET_CFG_USE = 1`
-- `RS_SMOOTH_LED_LIGHTING_BULB_NUM_CFG   = 1`
-
-The preset path is intended for single-bulb demonstrations and allows the example project to run using the provided HAL configurations with minimal setup effort.
-
-```c
-
-/* Example of using pre-set configurations to generate module configurations: */
-err  = g_bulb_ctrl.p_led_dimming_api->ControlConfigGen(&g_bulb_ctrl, 
-                                                       &gpt_led_preset, 
-                                                       &tx_warm_color_preset,  
-                                                       &tx_cool_color_preset);
-```
-### 11.1.2. FSP Stack Configurator Path (`RS_SMOOTH_LED_LIGHTING_PRESET_CFG_USE = 0`)  
-
-Configure `r_elc`, `r_gpt`, `r_damc` and `r_sci_uart` stacks in the e2studio FSP Stack Configurator for your target board. FSP tooling generates configurations for these modules in `ra_gen/`. Pass these to the `_ConfigGen()` functions instead of the preset instances. When using the FSP Stack Configurator path, locate and set the following configuration options in the CMakeLists.txt:
-
-- `RS_SMOOTH_LED_LIGHTING_BULB_NUM_CFG=3`  
-- `RS_SMOOTH_LED_LIGHTING_PRESET_CFG_USE= 0`
-
-```c
-/* Example of using FSP Stack configurations to generate module configurations: */
-err  = g_bulb_ctrl.p_led_dimming_api->ControlConfigGen(&g_bulb_ctrl, 
-                                                       &gpt_led, 
-                                                       &tx_warm_color, 
-                                                       &tx_cool_color);
-```
-
-Use this path when targeting a board other than the FPB-RA4E2, or when you need to customize FSP settings for a FSP-configurable property.
-
-### 11.2. Smooth LED Light Control Instance Setup Example
-
-The example below demonstrates how to configure a Smooth LED Lighting Control instance (led_bulb_dimming_ctrl_instance_t). A system can contain one or more instances, allowing different groups of LED bulbs to operate with independent dimming profiles, fade rates, and brightness configurations.
-
-Each instance is represented by a led_bulb_dimming_ctrl_instance_t object, which defines the hardware resources, dimming tables, brightness, and operational configurations required for smooth lighting LED control.
-
-A single instance may control one or more LED bulbs by sharing a common fading timer while using dedicated PWM and DMAC resources for each bulb. Multiple instances can coexist on the same MCU, enabling independent control of different lighting zones or applications
-
-```c
-/* Dimming data arrays */
-#define DIMMING_CURVE_SIZE 401U
-static uint32_t led_ramp_warm[DIMMING_CURVE_SIZE] = {RESET_VALUE};
-static uint32_t led_ramp_cool[DIMMING_CURVE_SIZE] = {RESET_VALUE};
-
-/* Allocate memory for smooth_led_dimming_ctrl block */
-static smooth_led_dimming_ctrl_t smooth_led_dimming_ctrl_place_holder[RS_SMOOTH_LED_LIGHTING_BULB_NUM_CFG] = {0};
-/*
- * Initialize data/controls structure and set number of led bulbs using in a LED bulb dimming system
- * These settings must be set to the following structure before starting using the module
- *
- * */
-static led_bulb_dimming_ctrl_instance_t g_bulb_ctrl =
-{
-    /*
-     * The bulb_num parameter specifies the number of LED bulbs managed by a Smooth LED Lighting Control instance.
-     * Each LED bulb requires a dedicated PWM timer and PWM outputs to independently control its warm-white and cool-white LED channels.
-     * The minimum hardware resources required for a single LED bulb are summarized below.
-     * - Fading control/periodic timer: 1
-     * - PWM timer: 1.
-     * - PWM output: 2
-     *
-     * Sharing Resources Across Multiple LED Bulbs:
-     * - A led_bulb_dimming_ctrl_instance_t can control multiple LED bulbs by sharing a single fading-control timer while using multiple PWM timers.
-     * - For example:
-     * led_bulb_dimming_ctrl_instance_t
-     * │
-     * ├── GPT Fading Timer
-     * │
-     * ├── PWM Timer 0
-     * │   │
-     * │   ├── GTIOCA → Warm LED Bulb 0
-     * │   └── GTIOCB → Cool LED Bulb 0
-     * │
-     * ├── PWM Timer
-     * │   │
-     * │   ├── GTIOCA → Warm LED Bulb 1
-     * │   └── GTIOCB → Cool LED Bulb 1
-     * │
-     * └── PWM Timer 2
-     *      ├── GTIOCA → Warm LED Bulb 2
-     *      └── GTIOCB → Cool LED Bulb 2
-     * In this configuration, all bulbs follow the same dimming cadence generated by the shared fading timer.
-     *
-     * Multiple Dimming Control Instances:
-     * - A system may contain multiple led_bulb_dimming_ctrl_instance_t instances.
-     * - Each instance can:
-     *   + Control a different group of LED bulbs.
-     *   + Use a different dimming table to implement different warm/cool LED mixing profiles.
-     *   + Use different fade rates or timing parameters.
-     *   + Operate independently of other lighting groups.
-     * - For example:
-     * Instance 0
-     * ├── Living Room LEDs
-     * ├── Slow Fade Profile
-     * └── Warm-to-Cool Mixing
-     *
-     * Instance 1
-     * ├── Kitchen LEDs
-     * ├── Fast Fade Profile
-     * └── Cool-White Bias
-     *
-     * Instance 2
-     * ├── Accent Lighting
-     * ├── Custom Dimming Curve
-     * └── Warm-White Output
-     *
-     * This architecture provides a scalable and flexible framework for controlling multiple LED bulbs
-     * and lighting zones while maintaining smooth brightness transitions and minimal CPU utilization
-     * through the use of GPT timers, DMAC transfers, and ELC-triggered hardware events.
-     *
-     * */
-    .bulb_num                         = RS_SMOOTH_LED_LIGHTING_BULB_NUM_CFG,
-    /* The count of generated LED bulb dimming controls, it keeps track the number of dimming blocks until it reach the bulb_num setting */
-    .led_dimming_info.bulb_config_cnt = 0,
-    /* Set to close state */
-    .led_dimming_info.open            = false,
-    /* point to smooth_led_dimming_ctrl_place_holder */
-    .p_led_dimming_ctrl               = &smooth_led_dimming_ctrl_place_holder[RESET_VALUE],
-    /* Pointer to module APIs block */
-    .p_led_dimming_function           = &g_dimming_ctrl_on_led_bulb,
+    .reset_pinout =            DISP_RESET,
+    .reset_active_lvl =        ST7735SV_RESET_ACTIVE_LVL,
+    .reset_inactive_lvl =      ST7735SV_RESET_INACTIVE_LVL,
+    .reset_delay_ms =          ST7735SV_RESET_DELAY_MS,
+
+    .chip_select_pinout =      DISP_CS,
+    .cs_active_lvl =           ST7735SV_CS_SELECT_LVL,
+    .cs_inactive_lvl =         ST7735SV_CS_DESELECT_LVL,
+
+    .data_command_pinout =     DISP_DC,
+    .data_lvl =                ST7735SV_DATA_LVL,
+    .command_lvl =             ST7735SV_CMD_LVL,
+
+    .write_gddram_command =    ST7735SV_RAMWR,
+    .canvas_x_resolution =     X_RES_TCXD015IWLON,
+    .canvas_y_resolution =     Y_RES_TCXD015IWLON,
+    .p_display_init_sequence = &g_tcxd015iwlon_init[0]
 };
 ```
-## 12. Running the Project and Expected Output
 
-This demontration controls three LED bulb brightness intensity using CLI (UART terminal).\
-**Note**: The LED bulbs must be turned on before executing the Dimmer or Brighter commands.
+**TCXD015IWLON Initialization Sequence**
 
-### 12.1. Hadrware Connections
+The initialization sequence configures the ST7735SV controller for the TCXD015IWLON display. It performs a software reset, exits sleep mode, selects RGB565 color mode, configures memory access, sets the display column and row ranges, enables normal mode, and turns the display on. 
 
-- Connect J8 on FPB-RA4E2 board to the PC for power, debugging, and J-Link virtual COM port.
-- Connect a serial terminal to the J-Link virtual COM port with **115200 baud, 8N1**.
-- Connecttions from three LED bulb modules to FPB-RA4E2 board are as follows:
+Although COLMOD is configured for RGB565 (0x05), the actual color ordering is controlled by the MADCTL RGB/BGR bit. On the evaluated ST7735SV module, MADCTL=0x08 was required to obtain the expected RGB565 color mapping. With MADCTL=0x00, red and blue channels were reversed, resulting in BGR color ordering.
 
-**FPB-RA4E2 Arduino Uno J1, J2 - 1st Light Bulb Demo J1 Connection:**
-
-|Signal              | Arduino Uno Pin#    |Light Bulb Demo J1 Pin#|Note              |
-|:-------------------|---------------------|-----------------------|------------------|
-|VCC	             | #J2-Pin 4 	       | #1	                   |                  |
-|GND                 | #J2-Pin 7	       | #3	                   |                  |
-|LED Driving Signal 1| #J1-Pin 5	       | #7                    |P110 (PWM-GTIOC1B)|
-|LED Driving Signal 2| #J1-Pin 4	       | #9                    |P109 (PWM-GTIOC1A)|
-
-**FPB-RA4E2 - 2nd Light Bulb Connection:** Soldering to connect **E38**.
-
-|Signal              | FPB-RA4E2 PMOD Pin# |Light Bulb Demo J1 Pin#|Note              |
-|:-------------------|---------------------|-----------------------|------------------|
-|VCC	             | #6	               | #1	                   |                  |
-|GND                 | #5	               | #3	                   |                  |
-|LED Driving Signal 1| #1-PMOD1	           | #7	                   |P301 (PWM-GTIOC4B)|
-|LED Driving Signal 2| #2-PMOD2	           | #9	                   |P302 (PWM-GTIOC4A)|
-
-**FPB-RA4E2 - 3rd Light Bulb Connection:**
-
-|Signal              | FPB-RA4E2 J3 Pin#   |Light Bulb Demo J1 Pin#|Note              |
-|:-------------------|---------------------|-----------------------|------------------|
-|VCC	             | #6	               | #1	                   |                  |
-|GND                 | #5	               | #3	                   |                  |
-|LED Driving Signal 1| #P207	           | #9	                   |P207 (PWM-GTIOC5A)|
-|LED Driving Signal 2| #P206	           | #7	                   |P206(PWM-GTIOC5B)|
-
-### 12.2. Project Configuration
-Before building and running the project, locate and set the following preprocessor definitions the CMakeLists.txt:
 ```c
-RS_SMOOTH_LED_LIGHTING_BULB_NUM_CFG=0
-RS_SMOOTH_LED_LIGHTING_PRESET_CFG_USE=3
+const uint8_t g_tcxd015iwlon_init[] =
+{
+    8,
+    ST7735SV_SWRESET,
+        RS_SPI_DISPLAY_USE_DELAY,
+        120,
+    ST7735SV_SLPOUT,
+        RS_SPI_DISPLAY_USE_DELAY,
+        120,
+    ST7735SV_COLMOD,
+        1,
+        0x05,
+    ST7735SV_MADCTL,
+        1,
+        0x08,
+    ST7735SV_CASET,
+        4,
+        0x00, 0x00 + X_OFFSET_TCXD015IWLON,
+        0x00, 0x7F + X_OFFSET_TCXD015IWLON,
+    ST7735SV_RASET,
+        4,
+        0x00, 0x00 + Y_OFFSET_TCXD015IWLON,
+        0x00, 0x7F + Y_OFFSET_TCXD015IWLON,
+    ST7735SV_NORON,
+        0,
+    ST7735SV_DISPON,
+        0
+};
 ```
-### 12.3. Importing and Building Demonstration Project
 
-For detailed instructions on importing, configuring, building, and running the demonstration project in Visual Studio Code, refer to the Renesas RA VS Code Documentation at the following link:
+**Demo Operation**
 
-[creating-and-building-project.html#using-renesas-ra](https://tool-support.renesas.com/e2studio/vscode/docs/creating-and-building-project.html#using-renesas-ra)
+The `spi_display_demo()` function demonstrates the complete initialization and basic operation of the **rs_spi_display** layer. The application:
 
-### 12.4. Example Terminal Output
+1. Generates the SPI configuration using either the preset or FSP-generated SCI SPI instance.
+2. Validates the generated SPI configuration.
+3. Opens the **rs_spi_display** layer with the TCXD015IWLON device configuration.
+4. Resets and initializes the display using the TCXD015IWLON initialization sequence.
+5. Fills the display with blue.
+6. Draws the predefined RGB565 color bars across the display. 
 
-```
-**************************************************************
-   Smooth LED LIGHTING Demo
-   Module Version 1.0.0
-**************************************************************
-Number of LED Bulb : 3
-Fading control timer : GPT CH0
-PWM1 : GPT CH1
-PWM2 : GPT CH4
-PWM3 : GPT CH5
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+The demo provides a reference for configuring a display device and using the **rs_spi_display** public functions in an application.
 
-CMD : 1 - LOW
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+# 5. Limitations
 
-CMD : 2 - MED
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+The current implementation has the following limitations and requirements.
 
-CMD : 3 - HIGH
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+**SPI Interface**
 
-CMD : 4 - FULL_ON
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+- The **rs_spi_display** layer currently supports the FSP SCI SPI peripheral.
+- Support for the dedicated SPI peripheral is not included in the current implementation.
+- The external display must support an SPI interface compatible with the control signals expected by the layer, including CS, D/CX, and RESET.
+- The required signal levels, initialization sequence, and SPI timing must be verified against the target display controller datasheet.
 
-CMD : 0 - OFF
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+**Display Requirements**
 
-CMD : 3 - HIGH
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+- Display resolution must be between 8 × 8 and 480 × 480 pixels.
+- Pixel data must use 16-bit RGB565 encoding.
+- The display controller must provide a command for writing pixel data to display memory.
+- The application must provide a valid initialization sequence for the selected display controller.
 
-CMD : 6 - Dimmer : Med
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+**Color Bar Demonstration**
 
-CMD : 6 - Dimmer : Low
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+- `rs_spi_display_DrawColoredBars()` divides the configured vertical resolution evenly across eight predefined colors.
+- For eight equal-height color bars, the display's Y resolution should be divisible by 8.
+- Display resolutions not divisible by 8 may leave rows outside the generated color bars.
 
-CMD : 7 - Brighter : Med
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+# 6. Integration / Reusability
 
-CMD : 7 - Brighter : High
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+The **rs_spi_display** layer is designed for reuse with different applications, display modules, and display controllers. Use the checklist that best matches the target hardware.
 
-CMD : 7 - Brighter : Full On
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+## 6.1 Using the TCXD015IWLON Display
 
-```
-### 12.5. Testing Pre-Set Configuration 
+To integrate the provided TCXD015IWLON display into another application:
 
-This demontration controls one LED bulb brightness intensity using CLI (UART terminal).
-- Connecttions from one LED bulb module to the FPB-RA4E2 board are as follows:
+- [ ] Copy the **rs_spi_display** source files into the target project.
+- [ ] Copy the provided TCXD015IWLON configuration and ST7735SV controller files.
+- [ ] Add and configure an SCI SPI instance in the FSP Configuration editor, or use the provided preset configuration where applicable.
+- [ ] Configure GPIO pins for CS, D/CX, and RESET.
+- [ ] Verify the SPI and GPIO pin assignments match the target hardware.
+- [ ] Generate and validate the SPI configuration with `rs_spi_display_ConfigGen()` and `rs_spi_display_ConfigCheck()`.
+- [ ] Open the display with `rs_spi_display_Open()`.
+- [ ] Initialize the display with `rs_spi_display_SendInitSequence()`.
+- [ ] Use `rs_spi_display_DrawFramebuffer()` or the other graphics functions to display application content.
 
-**FPB-RA4E2 Arduino Uno J1, J2 - Light Bulb Demo J1 Connection:**
+## 6.2 Using Another ST77-Series Display
 
-|Signal              | Arduino Uno Pin#    |Light Bulb Demo J1 Pin#|Note              |
-|:-------------------|---------------------|-----------------------|------------------|
-|VCC	             | #J2-Pin 4 	       | #1	                   |                  |
-|GND                 | #J2-Pin 7	       | #3	                   |                  |
-|LED Driving Signal 1| #J1-Pin 5	       | #7                    |P110 (PWM-GTIOC1B)|
-|LED Driving Signal 2| #J1-Pin 4	       | #9                    |P109 (PWM-GTIOC1A)|
+A display using a compatible ST77-series controller can reuse the **rs_spi_display** layer and applicable definitions from the provided ST7735SV controller library.
 
-#### Project Configuration
+Review the target display and controller datasheets and:
 
-Before building and running the project, locate and set the following preprocessor definitions the CMakeLists.txt:
-```c
-RS_SMOOTH_LED_LIGHTING_BULB_NUM_CFG=1
-RS_SMOOTH_LED_LIGHTING_PRESET_CFG_USE=1
-```
-#### Example Terminal Output of Pre-Set Configuration Demonstration 
-```
-**************************************************************
-   Smooth LED LIGHTING Demo
-   Module Version 1.0.0
-**************************************************************
-Number of LED Bulb : 1
-Fading control timer : GPT CH0
-PWM1 : GPT CH1
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+- [ ] Verify the display meets the interface requirements of the **rs_spi_display** layer.
+- [ ] Configure the target display resolution and required X/Y address offsets.
+- [ ] Configure the RESET, CS, and D/CX pins and their required logic levels.
+- [ ] Verify the required SPI mode and clock frequency.
+- [ ] Verify the required controller commands are available in the provided controller library and add any additional definitions as needed.
+- [ ] Provide the correct GDDRAM write command.
+- [ ] Create an initialization sequence for the target display.
+- [ ] Define an *rs_spi_display_device_cfg_t* for the target display.
+- [ ] Verify RGB565 support and configure the display controller for RGB565 operation.
+- [ ] Open and initialize the display.
+- [ ] Validate operation before drawing application framebuffer content.
 
-CMD : 1 - LOW
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+> ℹ Displays using the same controller can still require different initialization sequences, address offsets, or panel-specific settings. Refer to the target display manufacturer's documentation.
 
-CMD : 2 - MED
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+## 6.3 Using a Different Display Controller
 
-CMD : 3 - HIGH
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+Displays using a different controller can reuse the **rs_spi_display** layer if they meet the interface and data requirements described in Section 5.
 
-CMD : 4 - FULL_ON
-Enter LED Dimming Command: [0]-OFF, [1]-LOW, [2]-MIDDLE, [3]-HIGH, [4]-FULL_ON
-                           [5]-ON,  [6]-Dimmer, [7]-Brighter
+In addition to the integration steps above:
 
-```
+- [ ] Verify the display controller supports the SPI interface and control
