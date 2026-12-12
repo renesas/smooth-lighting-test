@@ -9,14 +9,13 @@ on:
   workflow_dispatch:
     inputs:
       homepage_md:
-        description: 'Markdown file to use as homepage, e.g. docs/overview.md'
+        description: 'Optional homepage Markdown path, e.g. docs/README.md'
         required: false
         type: string
         default: ''
 
 env:
-  # Change this for automatic builds; blank uses index.md or a generated listing.
-  HOMEPAGE_MD: 'docs/README.md'
+  HOMEPAGE_MD: 'docs/README.md' # Change this to select the homepage for push builds.
 
 permissions:
   contents: read
@@ -71,56 +70,73 @@ jobs:
           import os
           import re
           from pathlib import Path
-
+          from urllib.parse import urlsplit
+          
           root = Path('.pages-source').resolve()
-          markdown = sorted(p for p in root.rglob('*') if p.is_file()
-                            and p.suffix.lower() in ('.md', '.markdown')
-                            and '_layouts' not in p.parts)
+          markdown = sorted(p for p in root.rglob('*') if p.is_file() and p.suffix.lower() in ('.md', '.markdown'))
           if not markdown:
-              raise SystemExit('::error::No Markdown files found under docs/')
+              raise SystemExit('::error::No Markdown files found in docs/')
+          image_ext = {'.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif', '.bmp'}
+          
+          def normalize(url, source_dir, output_dir):
+              parsed = urlsplit(url)
+              if parsed.scheme or parsed.netloc or url.startswith(('/', '#')) or not parsed.path:
+                  return url
+              if Path(parsed.path).suffix.lower() not in image_ext:
+                  return url
+              # The original Markdown is located under docs/. Resolve links against
+              # that location, including legacy ../docs/images/... references.
+              src = source_dir / parsed.path
+              resolved = src.resolve()
+              if not resolved.is_relative_to(root):
+                  # A legacy ../docs/ path from a root Markdown file points back into docs.
+                  docs = Path('docs').resolve()
+                  if resolved.is_relative_to(docs):
+                      resolved = root / resolved.relative_to(docs)
+                  else:
+                      return url
+              relative = os.path.relpath(resolved, output_dir).replace(os.sep, '/')
+              return relative + (('?' + parsed.query) if parsed.query else '') + (('#' + parsed.fragment) if parsed.fragment else '')
+          
+          def rewrite(text, source_dir, output_dir):
+              # Markdown inline images, image links, and reference definitions.
+              text = re.sub(r'(!?\[[^\]\n]*\]\(\s*<?)([^\s)>]+)',
+                            lambda m: m.group(1) + normalize(m.group(2), source_dir, output_dir), text)
+              text = re.sub(r'(?m)^(\s*\[[^\]]+\]:\s*<?)([^\s>]+)',
+                            lambda m: m.group(1) + normalize(m.group(2), source_dir, output_dir), text)
+              # HTML image tags and image links.
+              text = re.sub(r'((?:src|href)\s*=\s*["\'])([^"\']+)',
+                            lambda m: m.group(1) + normalize(m.group(2), source_dir, output_dir), text, flags=re.I)
+              return text
+          
           for path in markdown:
               text = path.read_text(encoding='utf-8')
-              # Existing YAML front matter is preserved and extended.
               front = ''
-              if text.startswith('---\n'):
-                  match = re.match(r'\A---\n(.*?)\n---\s*\n', text, re.S)
-                  if match:
-                      front, text = match.group(1), text[match.end():]
-              relative = path.relative_to(root)
-              depth = len(relative.parts) - 1
-              css = '../' * depth + 'xplore-doc-style.css'
-              if re.search(r'(?m)^layout\s*:', front):
-                  front = re.sub(r'(?m)^layout\s*:.*$', 'layout: default', front)
-              else:
-                  front += '\nlayout: default'
-              if re.search(r'(?m)^css_path\s*:', front):
-                  front = re.sub(r'(?m)^css_path\s*:.*$', f'css_path: "{css}"', front)
-              else:
-                  front += f'\ncss_path: "{css}"'
-              destination = path
-              destination.write_text('---\n' + front.strip() + '\n---\n\n' + text,
-                                     encoding='utf-8')
-              print(f'Prepared {relative} -> {destination.relative_to(root)}')
+              match = re.match(r'\A---\r?\n(.*?)\r?\n---\s*\n', text, re.S)
+              if match:
+                  front, text = match.group(1), text[match.end():]
+              css = '../' * (len(path.relative_to(root).parts) - 1) + 'xplore-doc-style.css'
+              front = re.sub(r'(?m)^layout\s*:.*$', '', front)
+              front = re.sub(r'(?m)^css_path\s*:.*$', '', front)
+              front = front.strip() + f'\nlayout: default\ncss_path: "{css}"'
+              text = rewrite(text, path.parent, path.parent)
+              path.write_text('---\n' + front.strip() + '\n---\n\n' + text, encoding='utf-8')
+              print(f'Prepared {path.relative_to(root)}')
+          
           chosen = (os.environ.get('MANUAL_HOMEPAGE_MD') or os.environ.get('HOMEPAGE_MD') or '').strip()
           if chosen:
               chosen = chosen.removeprefix('docs/')
               selected = (root / chosen).resolve()
-              if not selected.is_relative_to(root.resolve()) or selected.suffix.lower() not in ('.md', '.markdown') or not selected.is_file():
-                  raise SystemExit(f'::error::Invalid homepage Markdown source: {chosen}')
-              if selected != (root / 'index.md').resolve():
+              if not selected.is_relative_to(root) or not selected.is_file() or selected.suffix.lower() not in ('.md', '.markdown'):
+                  raise SystemExit(f'::error::Homepage source not found: docs/{chosen}')
+              if selected != root / 'index.md':
                   content = selected.read_text(encoding='utf-8')
-                  folder = selected.relative_to(root).parent
-                  def rebase(url):
-                      if folder == Path('.') or url.startswith(('/', '#', '//')) or re.match(r'^[a-z][a-z0-9+.-]*:', url, re.I):
-                          return url
-                      return (folder / url).as_posix()
-                  content = re.sub(r'(!?\[[^\]]*\]\()([^\s)]+)', lambda m: m.group(1) + rebase(m.group(2)), content)
-                  content = re.sub(r'((?:src|href)=["\'])([^"\']+)', lambda m: m.group(1) + rebase(m.group(2)), content)
-                  content = re.sub(r'(?m)^css_path:.*$', 'css_path: "xplore-doc-style.css"', content)
+                  content = rewrite(content, selected.parent, root)
+                  content = re.sub(r'(?m)^css_path\s*:.*$', 'css_path: "xplore-doc-style.css"', content)
                   (root / 'index.md').write_text(content, encoding='utf-8')
-              print(f'Homepage: docs/{chosen}')
+              print(f'Homepage source: docs/{chosen}')
           elif not any((root / name).exists() for name in ('index.md', 'index.markdown', 'index.html')):
-              links = [f"- [{p.relative_to(root).as_posix()}]({p.relative_to(root).with_suffix('.html').as_posix()})" for p in markdown]
+              links = [f'- [{p.relative_to(root).as_posix()}]({p.relative_to(root).with_suffix(".html").as_posix()})' for p in markdown]
               (root / 'index.md').write_text('---\nlayout: default\ncss_path: "xplore-doc-style.css"\n---\n\n# Documentation\n\n' + '\n'.join(links) + '\n', encoding='utf-8')
           PYCODE
 
