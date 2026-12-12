@@ -40,9 +40,6 @@ jobs:
           markdown: kramdown
           kramdown:
             input: GFM
-          exclude:
-            - README.md
-            - README.MD
           CONFIG
           cat > .pages-source/_layouts/default.html <<'HTML'
           <!doctype html>
@@ -69,21 +66,8 @@ jobs:
                             and '_layouts' not in p.parts)
           if not markdown:
               raise SystemExit('::error::No Markdown files found under docs/')
-          readme = next((root / name for name in ('README.md', 'README.MD')
-                         if (root / name).is_file()), None)
-          repo = os.environ.get('GITHUB_REPOSITORY', '').split('/')[-1]
           for path in markdown:
               text = path.read_text(encoding='utf-8')
-              if path == readme:
-                  lines = text.splitlines(keepends=True)
-                  first = next((i for i, line in enumerate(lines) if line.strip()), None)
-                  if first is not None:
-                      heading = re.fullmatch(r'#\s+(.+?)\s*#*\s*', lines[first].strip())
-                      if heading and heading.group(1).strip().casefold() == repo.casefold():
-                          del lines[first]
-                  text = ''.join(lines)
-                  # Preserve the existing README image-path compatibility.
-                  text = text.replace('../docs/images/', 'images/')
               # Existing YAML front matter is preserved and extended.
               front = ''
               if text.startswith('---\n'):
@@ -101,12 +85,13 @@ jobs:
                   front = re.sub(r'(?m)^css_path\s*:.*$', f'css_path: "{css}"', front)
               else:
                   front += f'\ncss_path: "{css}"'
-              destination = root / 'index.md' if path == readme else path
+              destination = path
               destination.write_text('---\n' + front.strip() + '\n---\n\n' + text,
                                      encoding='utf-8')
               print(f'Prepared {relative} -> {destination.relative_to(root)}')
-          if readme:
-              readme.unlink()
+          if not any((root / name).exists() for name in ('index.md', 'index.markdown', 'index.html')):
+              links = [f"- [{p.relative_to(root).as_posix()}]({p.relative_to(root).with_suffix('.html').as_posix()})" for p in markdown]
+              (root / 'index.md').write_text('---\nlayout: default\ncss_path: "xplore-doc-style.css"\n---\n\n# Documentation\n\n' + '\n'.join(links) + '\n', encoding='utf-8')
           PYCODE
 
       - name: Configure GitHub Pages
@@ -134,10 +119,10 @@ jobs:
           errors = []
           md_files = [p for p in source.rglob('*') if p.is_file()
                       and p.suffix.lower() in ('.md', '.markdown')]
-          homepage = next((source / name for name in ('README.md', 'README.MD')
-                           if (source / name).is_file()), None)
+          if not (site / 'index.html').is_file():
+              errors.append('Missing generated index.html')
           for md in md_files:
-              target = site / 'index.html' if md == homepage else site / md.relative_to(source).with_suffix('.html')
+              target = site / md.relative_to(source).with_suffix('.html')
               if not target.is_file():
                   errors.append(f'Missing generated page: {target}')
           for asset in source.rglob('*'):
