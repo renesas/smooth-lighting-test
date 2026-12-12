@@ -101,7 +101,7 @@ In addition to brightness intensity control, the application supports dynamic co
 ## 4. System Block Diagram
 This diagram shows how the Smooth LED Lighting Control module coordinates application settings, dimming data, hardware timers, DMA controllers, and PWM outputs to generate smooth LED brightness transitions and warm/cool color mixing.
 
-![](docs/images/system_block_diagram.jpg "System Block Diagram")
+![](../docs/images/system_block_diagram.jpg "System Block Diagram")
 
 ## 4.1. Smooth LED Lighting Control Instance Configuration
 
@@ -342,7 +342,7 @@ The PWM duty cycle for each LED channel is calculated as:
 - Smooth transition from warm-white to cooler-white illumination
 - **Approximately 20% warm-white contribution retained at full brightness**
 
-![](docs/images/tunable_white_perceptual_dimming_curve.jpg "Tunable White Perceptual Dimming Curve")
+![](../docs/images/tunable_white_perceptual_dimming_curve.jpg "Tunable White Perceptual Dimming Curve")
 
 ## 6. Basic LED Dimming Sequence
 
@@ -352,7 +352,7 @@ Rather than continuously calculating PWM duty-cycle updates in software, the con
 
 The basic operation flow is as follows:
 
-![](docs/images/basic_led_dimming_sequence.jpg "Basic Led Dimming Sequence")
+![](../docs/images/basic_led_dimming_sequence.jpg "Basic Led Dimming Sequence")
 
 ## 7. Module Layer Code and Demonstration Code
 
