@@ -4,11 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'docs/README.md'
-      - 'docs/README.MD'
-      - 'docs/images/**'
-      - 'docs/xplore-doc-style.css'
-      - '.github/workflows/deploy-jekyll-docs-pages.yml'
+      - 'docs/**'
+      - '.github/workflows/build-deploy-doc-pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -29,30 +26,24 @@ jobs:
         with:
           submodules: false
 
-      - name: Prepare Jekyll source and custom HTML layout
+      - name: Prepare Jekyll source
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p .pages-source/_layouts
-          cp -a docs/. .pages-source/
-          test -s .pages-source/xplore-doc-style.css || {
+          test -s docs/xplore-doc-style.css || {
             echo '::error::Missing or empty docs/xplore-doc-style.css'
             exit 1
           }
-          source_readme=''
-          for candidate in README.md README.MD; do
-            if [[ -f ".pages-source/$candidate" ]]; then
-              source_readme="$candidate"
-              break
-            fi
-          done
-          if [[ -z "$source_readme" ]]; then
-            echo '::error::Expected docs/README.md or docs/README.MD'
-            exit 1
-          fi
-
-          # The layout places Markdown headings directly under <body>,
-          # so selectors such as body > h1:first-of-type work as written.
+          mkdir -p .pages-source/_layouts
+          cp -a docs/. .pages-source/
+          cat > .pages-source/_config.yml <<'CONFIG'
+          markdown: kramdown
+          kramdown:
+            input: GFM
+          exclude:
+            - README.md
+            - README.MD
+          CONFIG
           cat > .pages-source/_layouts/default.html <<'HTML'
           <!doctype html>
           <html lang="en">
@@ -60,39 +51,63 @@ jobs:
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>{{ page.title | default: site.title | default: 'Documentation' | escape }}</title>
-            <link rel="stylesheet" href="xplore-doc-style.css">
+            <link rel="stylesheet" href="{{ page.css_path }}">
           </head>
           <body>
           {{ content }}
           </body>
           </html>
           HTML
-
-          # Hide a leading Markdown H1 only when it is the repository name.
-          # Keep all other headings, including the intended Xplore banner.
-          REPO_NAME="${GITHUB_REPOSITORY##*/}" SOURCE_README=".pages-source/$source_readme" python3 - <<'PYCODE'
+          python3 - <<'PYCODE'
           import os
           import re
           from pathlib import Path
 
-          text = Path(os.environ['SOURCE_README']).read_text(encoding='utf-8')
-          repo = os.environ['REPO_NAME']
-          lines = text.splitlines(keepends=True)
-          first = next((i for i, line in enumerate(lines) if line.strip()), None)
-          if first is not None:
-              heading = re.fullmatch(r'#{1}\s+(.+?)\s*#*\s*', lines[first].strip())
-              if heading and heading.group(1).strip().casefold() == repo.casefold():
-                  print(f'Removed repository-name heading: {repo}')
-                  del lines[first]
-          content = ''.join(lines)
-          # Preserve the original README while adapting paths for the published site.
-          content = content.replace('../docs/images/', 'images/')
-          Path('.pages-source/index.md').write_text(
-              '---\nlayout: default\n---\n\n' + content,
-              encoding='utf-8'
-          )
+          root = Path('.pages-source')
+          markdown = sorted(p for p in root.rglob('*') if p.is_file()
+                            and p.suffix.lower() in ('.md', '.markdown')
+                            and '_layouts' not in p.parts)
+          if not markdown:
+              raise SystemExit('::error::No Markdown files found under docs/')
+          readme = next((root / name for name in ('README.md', 'README.MD')
+                         if (root / name).is_file()), None)
+          repo = os.environ.get('GITHUB_REPOSITORY', '').split('/')[-1]
+          for path in markdown:
+              text = path.read_text(encoding='utf-8')
+              if path == readme:
+                  lines = text.splitlines(keepends=True)
+                  first = next((i for i, line in enumerate(lines) if line.strip()), None)
+                  if first is not None:
+                      heading = re.fullmatch(r'#\s+(.+?)\s*#*\s*', lines[first].strip())
+                      if heading and heading.group(1).strip().casefold() == repo.casefold():
+                          del lines[first]
+                  text = ''.join(lines)
+                  # Preserve the existing README image-path compatibility.
+                  text = text.replace('../docs/images/', 'images/')
+              # Existing YAML front matter is preserved and extended.
+              front = ''
+              if text.startswith('---\n'):
+                  match = re.match(r'\A---\n(.*?)\n---\s*\n', text, re.S)
+                  if match:
+                      front, text = match.group(1), text[match.end():]
+              relative = path.relative_to(root)
+              depth = len(relative.parts) - 1
+              css = '../' * depth + 'xplore-doc-style.css'
+              if re.search(r'(?m)^layout\s*:', front):
+                  front = re.sub(r'(?m)^layout\s*:.*$', 'layout: default', front)
+              else:
+                  front += '\nlayout: default'
+              if re.search(r'(?m)^css_path\s*:', front):
+                  front = re.sub(r'(?m)^css_path\s*:.*$', f'css_path: "{css}"', front)
+              else:
+                  front += f'\ncss_path: "{css}"'
+              destination = root / 'index.md' if path == readme else path
+              destination.write_text('---\n' + front.strip() + '\n---\n\n' + text,
+                                     encoding='utf-8')
+              print(f'Prepared {relative} -> {destination.relative_to(root)}')
+          if readme:
+              readme.unlink()
           PYCODE
-          rm ".pages-source/$source_readme"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
@@ -103,64 +118,69 @@ jobs:
           source: ./.pages-source
           destination: ./_site
 
-      - name: Verify generated website and image links
+      - name: Verify generated pages, assets, and image references
         shell: bash
         run: |
           set -euo pipefail
-          test -s _site/index.html
           test -s _site/xplore-doc-style.css
-          grep -Fq 'href="xplore-doc-style.css"' _site/index.html
-          if [[ -d docs/images ]]; then
-            test -d _site/images || { echo '::error::Published images directory missing'; exit 1; }
-            while IFS= read -r -d '' file; do
-              relative="${file#docs/images/}"
-              test -f "_site/images/$relative" || {
-                echo "::error::Missing published image: images/$relative"
-                exit 1
-              }
-              echo "Published: images/$relative"
-            done < <(find docs/images -type f -print0)
-          fi
           python3 - <<'PYCODE'
           from html.parser import HTMLParser
           from pathlib import Path
           from urllib.parse import urlsplit, unquote
-          class ImageLinks(HTMLParser):
+          import os
+
+          source = Path('docs')
+          site = Path('_site').resolve()
+          errors = []
+          md_files = [p for p in source.rglob('*') if p.is_file()
+                      and p.suffix.lower() in ('.md', '.markdown')]
+          homepage = next((source / name for name in ('README.md', 'README.MD')
+                           if (source / name).is_file()), None)
+          for md in md_files:
+              target = site / 'index.html' if md == homepage else site / md.relative_to(source).with_suffix('.html')
+              if not target.is_file():
+                  errors.append(f'Missing generated page: {target}')
+          for asset in source.rglob('*'):
+              if not asset.is_file() or asset.suffix.lower() in ('.md', '.markdown'):
+                  continue
+              if not (site / asset.relative_to(source)).is_file():
+                  errors.append(f'Missing published asset: {asset}')
+
+          class Links(HTMLParser):
               def __init__(self):
                   super().__init__()
-                  self.paths = []
+                  self.refs = []
               def handle_starttag(self, tag, attrs):
-                  attrs = dict(attrs)
-                  if tag == 'img' and attrs.get('src'):
-                      self.paths.append(attrs['src'])
-                  if tag == 'a' and attrs.get('href') and urlsplit(attrs['href']).path.lower().endswith(('.png','.jpg','.jpeg','.gif','.svg','.webp','.avif')):
-                      self.paths.append(attrs['href'])
-          site = Path('_site').resolve()
-          parser = ImageLinks()
-          parser.feed((site / 'index.html').read_text(encoding='utf-8'))
-          errors = []
-          for ref in parser.paths:
-              parsed = urlsplit(ref)
-              if parsed.scheme or parsed.netloc or not parsed.path:
-                  continue
-              path = unquote(parsed.path)
-              if path.startswith('/'):
-                  import os
-                  repo = os.environ.get('GITHUB_REPOSITORY','').split('/')[-1]
-                  prefix = '/' + repo + '/'
-                  if repo and path.startswith(prefix):
-                      path = path[len(prefix):]
-                  else:
-                      errors.append(f'{ref} (root-relative path)')
+                  a = dict(attrs)
+                  if tag == 'img' and a.get('src'):
+                      self.refs.append(a['src'])
+                  if tag == 'a' and a.get('href') and urlsplit(a['href']).path.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif')):
+                      self.refs.append(a['href'])
+                  if tag == 'link' and a.get('rel') == 'stylesheet' and a.get('href'):
+                      self.refs.append(a['href'])
+
+          repo = os.environ.get('GITHUB_REPOSITORY', '').split('/')[-1]
+          for html in site.rglob('*.html'):
+              parser = Links()
+              parser.feed(html.read_text(encoding='utf-8'))
+              for ref in parser.refs:
+                  parsed = urlsplit(ref)
+                  if parsed.scheme or parsed.netloc or not parsed.path:
                       continue
-              target = (site / path).resolve()
-              if not target.is_relative_to(site) or not target.is_file():
-                  errors.append(ref)
-          for ref in errors:
-              print(f'::error::Broken local image reference: {ref}')
+                  path = unquote(parsed.path)
+                  if path.startswith('/'):
+                      prefix = '/' + repo + '/'
+                      path = path[len(prefix):] if repo and path.startswith(prefix) else path.lstrip('/')
+                      target = (site / path).resolve()
+                  else:
+                      target = (html.parent / path).resolve()
+                  if not target.is_relative_to(site) or not target.is_file():
+                      errors.append(f'Broken reference in {html}: {ref}')
+          for error in errors:
+              print(f'::error::{error}')
           if errors:
               raise SystemExit(1)
-          print(f'Validated {len(parser.paths)} image references.')
+          print(f'Validated {len(md_files)} Markdown pages and all published assets.')
           PYCODE
 
       - name: Upload generated website
