@@ -731,7 +731,6 @@ fsp_err_t rs_smooth_lighting_ConfigSizeGet(led_bulb_dimming_ctrl_instance_t * co
 | p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance |
 | size | Pointer to a variable that receives the size of the configuration structure in bytes|
 
-
 | Return Value | Description |
 |---|---|
 | FSP_SUCCESS | The configuration size was successfully returned |
@@ -934,7 +933,6 @@ This demontration controls three LED bulb brightness intensity using CLI (UART t
 - Connect J8 on FPB-RA4E2 board to the PC for power, debugging, and J-Link virtual COM port.
 - Connect a serial terminal to the J-Link virtual COM port with **115200 baud, 8N1**.
 - Connecttions from three LED bulb modules to FPB-RA4E2 board are as follows:
-<p>&nbsp;</p>
 
 **FPB-RA4E2 Arduino Uno J1, J2 - 1st Light Bulb Demo J1 Connection:**
 
@@ -944,7 +942,6 @@ This demontration controls three LED bulb brightness intensity using CLI (UART t
 |GND                 | #J2-Pin 7	       | #3	                   |                  |
 |LED Driving Signal 1| #J1-Pin 5	       | #7                    |P110 (PWM-GTIOC1B)|
 |LED Driving Signal 2| #J1-Pin 4	       | #9                    |P109 (PWM-GTIOC1A)|
-<p>&nbsp;</p>
 
 **FPB-RA4E2 - 2nd Light Bulb Connection:** Soldering to connect **E38**.
 
@@ -954,7 +951,6 @@ This demontration controls three LED bulb brightness intensity using CLI (UART t
 |GND                 | #5	               | #3	                   |                  |
 |LED Driving Signal 1| #1-PMOD1	           | #7	                   |P301 (PWM-GTIOC4B)|
 |LED Driving Signal 2| #2-PMOD2	           | #9	                   |P302 (PWM-GTIOC4A)|
-<p>&nbsp;</p>
 
 **FPB-RA4E2 - 3rd Light Bulb Connection:**
 
