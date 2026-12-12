@@ -5,17 +5,19 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
+      - 'doc/**'
       - '.github/workflows/build-deploy-doc-pages.yml'
   workflow_dispatch:
     inputs:
       homepage_md:
-        description: 'Optional homepage Markdown path, e.g. docs/README.md'
+        description: 'Optional Markdown homepage source, e.g. docs/README.md or doc/guide.md'
         required: false
         type: string
         default: ''
 
 env:
-  HOMEPAGE_MD: 'docs/can_fd_notes.md' # Change this to select the homepage for push builds.
+  # ('docs/README.md') Leave blank to automatically find the only Markdown file under doc/ or docs/.
+  HOMEPAGE_MD: ''
 
 permissions:
   contents: read
@@ -36,108 +38,91 @@ jobs:
           submodules: false
 
       - name: Prepare Jekyll source
+        shell: bash
         env:
           MANUAL_HOMEPAGE_MD: ${{ inputs.homepage_md || '' }}
-        shell: bash
         run: |
           set -euo pipefail
-          test -s docs/xplore-doc-style.css || {
-            echo '::error::Missing or empty docs/xplore-doc-style.css'
-            exit 1
-          }
-          mkdir -p .pages-source/_layouts
-          cp -a docs/. .pages-source/
-          cat > .pages-source/_config.yml <<'CONFIG'
-          markdown: kramdown
-          kramdown:
-            input: GFM
-          CONFIG
-          cat > .pages-source/_layouts/default.html <<'HTML'
-          <!doctype html>
+          python3 - <<'PYCODE'
+          import os
+          import re
+          import shutil
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          roots = [Path(p).resolve() for p in ('docs', 'doc') if Path(p).is_dir()]
+          files = sorted(p for root in roots for p in root.rglob('*')
+                         if p.is_file() and p.suffix.lower() in ('.md', '.markdown'))
+          chosen = (os.environ.get('MANUAL_HOMEPAGE_MD') or os.environ.get('HOMEPAGE_MD') or '').strip()
+          if chosen:
+              selected = Path(chosen).resolve()
+              if not any(selected.is_relative_to(r) for r in roots) or selected not in files:
+                  raise SystemExit(f'::error::Homepage Markdown not found under doc/ or docs/: {chosen}')
+          elif len(files) == 1:
+              selected = files[0]
+          else:
+              raise SystemExit(f'::error::Expected exactly one Markdown file under doc/ or docs/; found {len(files)}. Set HOMEPAGE_MD or the manual homepage_md input to select one.')
+
+          source = next(r for r in roots if selected.is_relative_to(r))
+          stylesheet = source / 'xplore-doc-style.css'
+          if not stylesheet.is_file() or not stylesheet.stat().st_size:
+              raise SystemExit(f'::error::Missing or empty {stylesheet.relative_to(Path.cwd())}')
+
+          site = Path('.pages-source').resolve()
+          if site.exists():
+              shutil.rmtree(site)
+          shutil.copytree(source, site)
+          # Only the selected Markdown is published; retain every other asset.
+          for path in site.rglob('*'):
+              if path.is_file() and path.suffix.lower() in ('.md', '.markdown'):
+                  path.unlink()
+          (site / '_layouts').mkdir(exist_ok=True)
+          (site / '_config.yml').write_text('markdown: kramdown\nkramdown:\n  input: GFM\n', encoding='utf-8')
+          (site / '_layouts/default.html').write_text('''<!doctype html>
           <html lang="en">
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>{{ page.title | default: site.title | default: 'Documentation' | escape }}</title>
-            <link rel="stylesheet" href="{{ page.css_path }}">
+            <link rel="stylesheet" href="{{ '/xplore-doc-style.css' | relative_url }}">
           </head>
-          <body>
-          {{ content }}
-          </body>
+          <body>{{ content }}</body>
           </html>
-          HTML
-          python3 - <<'PYCODE'
-          import os
-          import re
-          from pathlib import Path
-          from urllib.parse import urlsplit
-          
-          root = Path('.pages-source').resolve()
-          markdown = sorted(p for p in root.rglob('*') if p.is_file() and p.suffix.lower() in ('.md', '.markdown'))
-          if not markdown:
-              raise SystemExit('::error::No Markdown files found in docs/')
+          ''', encoding='utf-8')
+
           image_ext = {'.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif', '.bmp'}
-          
-          def normalize(url, source_dir, output_dir):
+          def normalize(url):
               parsed = urlsplit(url)
-              if parsed.scheme or parsed.netloc or url.startswith(('/', '#')) or not parsed.path:
+              if parsed.scheme or parsed.netloc or url.startswith(('/', '#')) or Path(parsed.path).suffix.lower() not in image_ext:
                   return url
-              if Path(parsed.path).suffix.lower() not in image_ext:
+              resolved = (selected.parent / parsed.path).resolve()
+              if not resolved.is_relative_to(source):
+                  # Supports legacy references such as ../docs/images/picture.jpg.
+                  for root in roots:
+                      if resolved.is_relative_to(root):
+                          resolved = source / resolved.relative_to(root)
+                          break
+              if not resolved.is_relative_to(source):
                   return url
-              # The original Markdown is located under docs/. Resolve links against
-              # that location, including legacy ../docs/images/... references.
-              src = source_dir / parsed.path
-              resolved = src.resolve()
-              if not resolved.is_relative_to(root):
-                  # A legacy ../docs/ path from a root Markdown file points back into docs.
-                  docs = Path('docs').resolve()
-                  if resolved.is_relative_to(docs):
-                      resolved = root / resolved.relative_to(docs)
-                  else:
-                      return url
-              relative = os.path.relpath(resolved, output_dir).replace(os.sep, '/')
-              return relative + (('?' + parsed.query) if parsed.query else '') + (('#' + parsed.fragment) if parsed.fragment else '')
-          
-          def rewrite(text, source_dir, output_dir):
-              # Markdown inline images, image links, and reference definitions.
-              text = re.sub(r'(!?\[[^\]\n]*\]\(\s*<?)([^\s)>]+)',
-                            lambda m: m.group(1) + normalize(m.group(2), source_dir, output_dir), text)
-              text = re.sub(r'(?m)^(\s*\[[^\]]+\]:\s*<?)([^\s>]+)',
-                            lambda m: m.group(1) + normalize(m.group(2), source_dir, output_dir), text)
-              # HTML image tags and image links.
-              text = re.sub(r'((?:src|href)\s*=\s*["\'])([^"\']+)',
-                            lambda m: m.group(1) + normalize(m.group(2), source_dir, output_dir), text, flags=re.I)
-              return text
-          
-          for path in markdown:
-              text = path.read_text(encoding='utf-8')
-              front = ''
-              match = re.match(r'\A---\r?\n(.*?)\r?\n---\s*\n', text, re.S)
-              if match:
-                  front, text = match.group(1), text[match.end():]
-              css = '../' * (len(path.relative_to(root).parts) - 1) + 'xplore-doc-style.css'
-              front = re.sub(r'(?m)^layout\s*:.*$', '', front)
-              front = re.sub(r'(?m)^css_path\s*:.*$', '', front)
-              front = front.strip() + f'\nlayout: default\ncss_path: "{css}"'
-              text = rewrite(text, path.parent, path.parent)
-              path.write_text('---\n' + front.strip() + '\n---\n\n' + text, encoding='utf-8')
-              print(f'Prepared {path.relative_to(root)}')
-          
-          chosen = (os.environ.get('MANUAL_HOMEPAGE_MD') or os.environ.get('HOMEPAGE_MD') or '').strip()
-          if chosen:
-              chosen = chosen.removeprefix('docs/')
-              selected = (root / chosen).resolve()
-              if not selected.is_relative_to(root) or not selected.is_file() or selected.suffix.lower() not in ('.md', '.markdown'):
-                  raise SystemExit(f'::error::Homepage source not found: docs/{chosen}')
-              if selected != root / 'index.md':
-                  content = selected.read_text(encoding='utf-8')
-                  content = rewrite(content, selected.parent, root)
-                  content = re.sub(r'(?m)^css_path\s*:.*$', 'css_path: "xplore-doc-style.css"', content)
-                  (root / 'index.md').write_text(content, encoding='utf-8')
-              print(f'Homepage source: docs/{chosen}')
-          elif not any((root / name).exists() for name in ('index.md', 'index.markdown', 'index.html')):
-              links = [f'- [{p.relative_to(root).as_posix()}]({p.relative_to(root).with_suffix(".html").as_posix()})' for p in markdown]
-              (root / 'index.md').write_text('---\nlayout: default\ncss_path: "xplore-doc-style.css"\n---\n\n# Documentation\n\n' + '\n'.join(links) + '\n', encoding='utf-8')
+              result = resolved.relative_to(source).as_posix()
+              return result + ('?' + parsed.query if parsed.query else '') + ('#' + parsed.fragment if parsed.fragment else '')
+
+          text = selected.read_text(encoding='utf-8')
+          match = re.match(r'\A---\r?\n(.*?)\r?\n---\s*\n', text, re.S)
+          front = match.group(1) if match else ''
+          if match:
+              text = text[match.end():]
+          text = re.sub(r'(!?\[[^\]\n]*\]\(\s*<?)([^\s)>]+)',
+                        lambda m: m.group(1) + normalize(m.group(2)), text)
+          text = re.sub(r'(?m)^(\s*\[[^\]]+\]:\s*<?)([^\s>]+)',
+                        lambda m: m.group(1) + normalize(m.group(2)), text)
+          text = re.sub(r'''((?:src|href)\s*=\s*["'])([^"']+)''',
+                        lambda m: m.group(1) + normalize(m.group(2)), text, flags=re.I)
+          front = re.sub(r'(?m)^layout\s*:.*$', '', front)
+          front = re.sub(r'(?m)^css_path\s*:.*$', '', front)
+          (site / 'index.md').write_text('---\n' + front.strip() + '\nlayout: default\n---\n\n' + text, encoding='utf-8')
+          print(f'Homepage source: {selected.relative_to(Path.cwd())}')
+          print(f'Copied assets from: {source.relative_to(Path.cwd())}')
           PYCODE
 
       - name: Configure GitHub Pages
@@ -149,10 +134,11 @@ jobs:
           source: ./.pages-source
           destination: ./_site
 
-      - name: Verify generated pages, assets, and image references
+      - name: Verify generated page, assets, and image references
         shell: bash
         run: |
           set -euo pipefail
+          test -s _site/index.html
           test -s _site/xplore-doc-style.css
           python3 - <<'PYCODE'
           from html.parser import HTMLParser
@@ -160,23 +146,14 @@ jobs:
           from urllib.parse import urlsplit, unquote
           import os
 
-          source = Path('docs')
           site = Path('_site').resolve()
+          source = Path('.pages-source').resolve()
           errors = []
-          md_files = [p for p in source.rglob('*') if p.is_file()
-                      and p.suffix.lower() in ('.md', '.markdown')]
-          if not (site / 'index.html').is_file():
-              errors.append('Missing generated index.html')
-          for md in md_files:
-              target = site / md.relative_to(source).with_suffix('.html')
-              if not target.is_file():
-                  errors.append(f'Missing generated page: {target}')
           for asset in source.rglob('*'):
-              if not asset.is_file() or asset.suffix.lower() in ('.md', '.markdown'):
+              if not asset.is_file() or asset.suffix.lower() in ('.md', '.markdown') or '_layouts' in asset.parts or asset.name == '_config.yml':
                   continue
               if not (site / asset.relative_to(source)).is_file():
-                  errors.append(f'Missing published asset: {asset}')
-
+                  errors.append(f'Missing published asset: {asset.relative_to(source)}')
           class Links(HTMLParser):
               def __init__(self):
                   super().__init__()
@@ -185,33 +162,31 @@ jobs:
                   a = dict(attrs)
                   if tag == 'img' and a.get('src'):
                       self.refs.append(a['src'])
-                  if tag == 'a' and a.get('href') and urlsplit(a['href']).path.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif')):
+                  if tag == 'a' and a.get('href') and urlsplit(a['href']).path.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif', '.bmp')):
                       self.refs.append(a['href'])
-                  if tag == 'link' and a.get('rel') == 'stylesheet' and a.get('href'):
+                  if tag == 'link' and 'stylesheet' in a.get('rel', '').split() and a.get('href'):
                       self.refs.append(a['href'])
-
           repo = os.environ.get('GITHUB_REPOSITORY', '').split('/')[-1]
-          for html in site.rglob('*.html'):
-              parser = Links()
-              parser.feed(html.read_text(encoding='utf-8'))
-              for ref in parser.refs:
-                  parsed = urlsplit(ref)
-                  if parsed.scheme or parsed.netloc or not parsed.path:
-                      continue
-                  path = unquote(parsed.path)
-                  if path.startswith('/'):
-                      prefix = '/' + repo + '/'
-                      path = path[len(prefix):] if repo and path.startswith(prefix) else path.lstrip('/')
-                      target = (site / path).resolve()
-                  else:
-                      target = (html.parent / path).resolve()
-                  if not target.is_relative_to(site) or not target.is_file():
-                      errors.append(f'Broken reference in {html}: {ref}')
+          parser = Links()
+          parser.feed((site / 'index.html').read_text(encoding='utf-8'))
+          for ref in parser.refs:
+              parsed = urlsplit(ref)
+              if parsed.scheme or parsed.netloc or not parsed.path:
+                  continue
+              path = unquote(parsed.path)
+              if path.startswith('/'):
+                  prefix = '/' + repo + '/'
+                  path = path[len(prefix):] if repo and path.startswith(prefix) else path.lstrip('/')
+                  target = (site / path).resolve()
+              else:
+                  target = (site / path).resolve()
+              if not target.is_relative_to(site) or not target.is_file():
+                  errors.append(f'Broken reference in index.html: {ref}')
           for error in errors:
               print(f'::error::{error}')
           if errors:
               raise SystemExit(1)
-          print(f'Validated {len(md_files)} Markdown pages and all published assets.')
+          print('Validated homepage, stylesheet, assets and image references.')
           PYCODE
 
       - name: Upload generated website
