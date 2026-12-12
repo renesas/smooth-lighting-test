@@ -84,8 +84,11 @@ jobs:
               if heading and heading.group(1).strip().casefold() == repo.casefold():
                   print(f'Removed repository-name heading: {repo}')
                   del lines[first]
+          content = ''.join(lines)
+          # Preserve the original README while adapting paths for the published site.
+          content = content.replace('../docs/images/', 'images/')
           Path('.pages-source/index.md').write_text(
-              '---\nlayout: default\n---\n\n' + ''.join(lines),
+              '---\nlayout: default\n---\n\n' + content,
               encoding='utf-8'
           )
           PYCODE
@@ -100,74 +103,64 @@ jobs:
           source: ./.pages-source
           destination: ./_site
 
-      - name: Verify generated website, images, and local image links
+      - name: Verify generated website and image links
         shell: bash
         run: |
           set -euo pipefail
           test -s _site/index.html
           test -s _site/xplore-doc-style.css
           grep -Fq 'href="xplore-doc-style.css"' _site/index.html
-
-          # Confirm all source images were published at the expected relative paths.
           if [[ -d docs/images ]]; then
-            test -d _site/images || {
-              echo '::error::docs/images exists but _site/images is missing'
-              exit 1
-            }
-            while IFS= read -r -d '' source_file; do
-              relative_path="${source_file#docs/images/}"
-              test -f "_site/images/$relative_path" || {
-                echo "::error::Missing published image: images/$relative_path"
+            test -d _site/images || { echo '::error::Published images directory missing'; exit 1; }
+            while IFS= read -r -d '' file; do
+              relative="${file#docs/images/}"
+              test -f "_site/images/$relative" || {
+                echo "::error::Missing published image: images/$relative"
                 exit 1
               }
-              echo "Published: images/$relative_path"
+              echo "Published: images/$relative"
             done < <(find docs/images -type f -print0)
           fi
-
-          # Check local <img src> and image-containing <a href> references.
           python3 - <<'PYCODE'
           from html.parser import HTMLParser
           from pathlib import Path
-          from urllib.parse import unquote, urlsplit
-
-          site = Path('_site').resolve()
-          html = site / 'index.html'
-          class References(HTMLParser):
+          from urllib.parse import urlsplit, unquote
+          class ImageLinks(HTMLParser):
               def __init__(self):
                   super().__init__()
-                  self.links = []
+                  self.paths = []
               def handle_starttag(self, tag, attrs):
                   attrs = dict(attrs)
                   if tag == 'img' and attrs.get('src'):
-                      self.links.append(('img src', attrs['src']))
-                  if tag == 'a' and attrs.get('href'):
-                      href = attrs['href']
-                      if urlsplit(href).path.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif')):
-                          self.links.append(('image href', href))
-          parser = References()
-          parser.feed(html.read_text(encoding='utf-8'))
-          failures = []
-          for kind, ref in parser.links:
+                      self.paths.append(attrs['src'])
+                  if tag == 'a' and attrs.get('href') and urlsplit(attrs['href']).path.lower().endswith(('.png','.jpg','.jpeg','.gif','.svg','.webp','.avif')):
+                      self.paths.append(attrs['href'])
+          site = Path('_site').resolve()
+          parser = ImageLinks()
+          parser.feed((site / 'index.html').read_text(encoding='utf-8'))
+          errors = []
+          for ref in parser.paths:
               parsed = urlsplit(ref)
               if parsed.scheme or parsed.netloc or not parsed.path:
                   continue
               path = unquote(parsed.path)
               if path.startswith('/'):
-                  # Project Pages absolute URLs need the repository prefix.
-                  repo = __import__('os').environ.get('GITHUB_REPOSITORY', '').split('/')[-1]
-                  if repo and path.startswith('/' + repo + '/'):
-                      path = path[len(repo) + 2:]
+                  import os
+                  repo = os.environ.get('GITHUB_REPOSITORY','').split('/')[-1]
+                  prefix = '/' + repo + '/'
+                  if repo and path.startswith(prefix):
+                      path = path[len(prefix):]
                   else:
-                      failures.append(f'{kind}: {ref} (root-relative URL; use images/... instead)')
+                      errors.append(f'{ref} (root-relative path)')
                       continue
               target = (site / path).resolve()
               if not target.is_relative_to(site) or not target.is_file():
-                  failures.append(f'{kind}: {ref} (missing from published site)')
-          if failures:
-              for failure in failures:
-                  print('::error::Broken local image reference: ' + failure)
+                  errors.append(ref)
+          for ref in errors:
+              print(f'::error::Broken local image reference: {ref}')
+          if errors:
               raise SystemExit(1)
-          print(f'Validated {len(parser.links)} image references in generated homepage.')
+          print(f'Validated {len(parser.paths)} image references.')
           PYCODE
 
       - name: Upload generated website
