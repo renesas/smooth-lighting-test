@@ -665,7 +665,6 @@ fsp_err_t rs_smooth_lighting_GPTFadingConfigCheck(
 | p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance containing the generated fading timer configuration |
 | p_std	| Pointer to the reference GPT fading timer configuration |
 
-
 | Return Value | Description |
 |---|---|
 | FSP_SUCCESS | The generated fading timer configuration is valid and matches the reference configuration.
