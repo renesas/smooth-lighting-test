@@ -1,4 +1,4 @@
-# RS Smooth Lighting Control
+# Smooth Lighting Control
 
 ## Table of Contents
 * [1. Introduction](#1-introduction)
@@ -659,10 +659,12 @@ fsp_err_t rs_smooth_lighting_GPTFadingConfigCheck(
                                             led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl, 
                                             const timer_cfg_t * p_std);
 ```
-|Parameter | Description|  
+
+|Parameter | Description|
 |---|---|
 | p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance containing the generated fading timer configuration |
 | p_std	| Pointer to the reference GPT fading timer configuration |
+
 
 | Return Value | Description |
 |---|---|
@@ -682,7 +684,7 @@ fsp_err_t rs_smooth_lighting_GPTLEDConfigCheck(
                                                const timer_cfg_t * p_std,
                                                const gpt_extended_cfg_t * p_ext_std);
 ```
-|Parameter | Description |  
+|Parameter | Description |
 |---|---|
 | p_bulb_ctrl |	Pointer to the Smooth LED Lighting control instance containing the generated PWM timer configurations |
 | p_std | Pointer to the reference GPT timer configuration |
@@ -703,7 +705,8 @@ Validates that two pointer addresses are identical.
 ```c                                               
 fsp_err_t rs_smooth_lighting_GenericPointerCheck(void * const p_src_api, void * const p_dest_api);
 ```
-|Parameter | Description |  
+
+|Parameter | Description |
 |---|---|
 | p_src_api | Pointer to the expected source object, API block, or configuration structure |
 | p_dest_api | Pointer to the destination object or configuration reference being validated |
@@ -726,7 +729,7 @@ fsp_err_t rs_smooth_lighting_ConfigSizeGet(led_bulb_dimming_ctrl_instance_t * co
                                             size_t * const size);
 ```
 
-|Parameter | Description |  
+|Parameter | Description |
 |---|---|
 | p_bulb_ctrl | Pointer to the Smooth LED Lighting control instance |
 | size | Pointer to a variable that receives the size of the configuration structure in bytes|
