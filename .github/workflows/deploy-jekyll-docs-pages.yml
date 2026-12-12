@@ -100,14 +100,75 @@ jobs:
           source: ./.pages-source
           destination: ./_site
 
-      - name: Verify generated website and stylesheet
+      - name: Verify generated website, images, and local image links
         shell: bash
         run: |
           set -euo pipefail
           test -s _site/index.html
           test -s _site/xplore-doc-style.css
           grep -Fq 'href="xplore-doc-style.css"' _site/index.html
-          echo 'Generated homepage links to the Xplore stylesheet.'
+
+          # Confirm all source images were published at the expected relative paths.
+          if [[ -d docs/images ]]; then
+            test -d _site/images || {
+              echo '::error::docs/images exists but _site/images is missing'
+              exit 1
+            }
+            while IFS= read -r -d '' source_file; do
+              relative_path="${source_file#docs/images/}"
+              test -f "_site/images/$relative_path" || {
+                echo "::error::Missing published image: images/$relative_path"
+                exit 1
+              }
+              echo "Published: images/$relative_path"
+            done < <(find docs/images -type f -print0)
+          fi
+
+          # Check local <img src> and image-containing <a href> references.
+          python3 - <<'PYCODE'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import unquote, urlsplit
+
+          site = Path('_site').resolve()
+          html = site / 'index.html'
+          class References(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.links = []
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if tag == 'img' and attrs.get('src'):
+                      self.links.append(('img src', attrs['src']))
+                  if tag == 'a' and attrs.get('href'):
+                      href = attrs['href']
+                      if urlsplit(href).path.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif')):
+                          self.links.append(('image href', href))
+          parser = References()
+          parser.feed(html.read_text(encoding='utf-8'))
+          failures = []
+          for kind, ref in parser.links:
+              parsed = urlsplit(ref)
+              if parsed.scheme or parsed.netloc or not parsed.path:
+                  continue
+              path = unquote(parsed.path)
+              if path.startswith('/'):
+                  # Project Pages absolute URLs need the repository prefix.
+                  repo = __import__('os').environ.get('GITHUB_REPOSITORY', '').split('/')[-1]
+                  if repo and path.startswith('/' + repo + '/'):
+                      path = path[len(repo) + 2:]
+                  else:
+                      failures.append(f'{kind}: {ref} (root-relative URL; use images/... instead)')
+                      continue
+              target = (site / path).resolve()
+              if not target.is_relative_to(site) or not target.is_file():
+                  failures.append(f'{kind}: {ref} (missing from published site)')
+          if failures:
+              for failure in failures:
+                  print('::error::Broken local image reference: ' + failure)
+              raise SystemExit(1)
+          print(f'Validated {len(parser.links)} image references in generated homepage.')
+          PYCODE
 
       - name: Upload generated website
         uses: actions/upload-pages-artifact@v5
