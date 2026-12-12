@@ -7,6 +7,16 @@ on:
       - 'docs/**'
       - '.github/workflows/build-deploy-doc-pages.yml'
   workflow_dispatch:
+    inputs:
+      homepage_md:
+        description: 'Markdown file to use as homepage, e.g. docs/overview.md'
+        required: false
+        type: string
+        default: ''
+
+env:
+  # Change this for automatic builds; blank uses index.md or a generated listing.
+  HOMEPAGE_MD: 'README.md'
 
 permissions:
   contents: read
@@ -27,6 +37,8 @@ jobs:
           submodules: false
 
       - name: Prepare Jekyll source
+        env:
+          MANUAL_HOMEPAGE_MD: ${{ inputs.homepage_md || '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -89,7 +101,25 @@ jobs:
               destination.write_text('---\n' + front.strip() + '\n---\n\n' + text,
                                      encoding='utf-8')
               print(f'Prepared {relative} -> {destination.relative_to(root)}')
-          if not any((root / name).exists() for name in ('index.md', 'index.markdown', 'index.html')):
+          chosen = (os.environ.get('MANUAL_HOMEPAGE_MD') or os.environ.get('HOMEPAGE_MD') or '').strip()
+          if chosen:
+              chosen = chosen.removeprefix('docs/')
+              selected = (root / chosen).resolve()
+              if not selected.is_relative_to(root.resolve()) or selected.suffix.lower() not in ('.md', '.markdown') or not selected.is_file():
+                  raise SystemExit(f'::error::Invalid homepage Markdown source: {chosen}')
+              if selected != (root / 'index.md').resolve():
+                  content = selected.read_text(encoding='utf-8')
+                  folder = selected.relative_to(root).parent
+                  def rebase(url):
+                      if folder == Path('.') or url.startswith(('/', '#', '//')) or re.match(r'^[a-z][a-z0-9+.-]*:', url, re.I):
+                          return url
+                      return (folder / url).as_posix()
+                  content = re.sub(r'(!?\[[^\]]*\]\()([^\s)]+)', lambda m: m.group(1) + rebase(m.group(2)), content)
+                  content = re.sub(r'((?:src|href)=["\'])([^"\']+)', lambda m: m.group(1) + rebase(m.group(2)), content)
+                  content = re.sub(r'(?m)^css_path:.*$', 'css_path: "xplore-doc-style.css"', content)
+                  (root / 'index.md').write_text(content, encoding='utf-8')
+              print(f'Homepage: docs/{chosen}')
+          elif not any((root / name).exists() for name in ('index.md', 'index.markdown', 'index.html')):
               links = [f"- [{p.relative_to(root).as_posix()}]({p.relative_to(root).with_suffix('.html').as_posix()})" for p in markdown]
               (root / 'index.md').write_text('---\nlayout: default\ncss_path: "xplore-doc-style.css"\n---\n\n# Documentation\n\n' + '\n'.join(links) + '\n', encoding='utf-8')
           PYCODE
