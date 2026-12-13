@@ -40,14 +40,7 @@ typedef enum st_smooth_led_dimming_level
     RS_SMOOTH_LED_LIGHTING_FULLON      = 4,
 }smooth_led_dimming_level_t;
 
-#if 0
-/* LED dimming  module status */
-typedef enum st_smooth_led_dimming_status
-{
-    RS_SMOOTH_LED_LIGHTING_CLOSED      = 0,
-    RS_SMOOTH_LED_LIGHTING_OPEN        = 1,
-}smooth_led_dimming_status_t;
-#endif
+
 /* Configurations/Controls */
 typedef struct st_smooth_led_dimming_ctrl
 {
