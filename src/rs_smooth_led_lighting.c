@@ -10,7 +10,7 @@
 /* Generic headers */
 #if RS_SMOOTH_LED_LIGHTING_PRESET_CFG_USE// Use pre-set configuration for Smooth Lighting LED
 #include <rs_smooth_led_lighting/config/rs_smooth_led_lighting_data_fpb_ra4e2.h>
-#endif                                    // Use pre-set configuration for Smooth Lighting LED SBB
+#endif                                    // Use pre-set configuration for Smooth Lighting LED
 #include "hal_data.h"
 #include <rs_smooth_led_lighting/rs_smooth_led_lighting.h>
 #include <stdlib.h>
