@@ -7,6 +7,7 @@
 *
 * SPDX-License-Identifier: BSD-3-Clause
 ***********************************************************************************************************************/
+
 /* Generic headers */
 #if RS_SMOOTH_LED_LIGHTING_PRESET_CFG_USE// Use pre-set configuration for Smooth Lighting LED
 #include <rs_smooth_led_lighting/config/rs_smooth_led_lighting_data_fpb_ra4e2.h>
