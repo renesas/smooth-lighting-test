@@ -21,7 +21,7 @@
  * @{
  **********************************************************************************************************************/
  
-/* Smooth LED lighting functions block*/
+/* Smooth LED lighting function block*/
 const smooth_led_dimming_function_t g_dimming_ctrl_on_led_bulb =
 {
     .Open                  = rs_smooth_lighting_Open,
@@ -43,6 +43,7 @@ const smooth_led_dimming_function_t g_dimming_ctrl_on_led_bulb =
  * @retval      FSP_SUCCESS     Upon successful start of modules and set LED dimming level.
  * @retval      Any Other Error code apart from FSP_SUCCES on Unsuccessful start .
  ****************************************************************************************************************/
+ 
 fsp_err_t rs_smooth_lighting_IntensitySet(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl, const uint16_t * p_dimming_target)
 {
     /* Check the pointer */
