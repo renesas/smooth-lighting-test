@@ -83,6 +83,7 @@ typedef struct st_led_bulb_dimming_info
     int                         bulb_config_cnt;          /* The bulb configuration count */
 }led_bulb_dimming_info_t;
 
+
 struct smooth_led_dimming_function_t;
 
 /* LED bulb dimming control instance */
@@ -100,6 +101,7 @@ typedef struct st_led_bulb_diming_ctrl_instance
     const uint32_t                 * p_led_cool_color;       /* Pointer to cool color array */
     int                              bulb_num;               /* Number of LED bulbs */
 }led_bulb_dimming_ctrl_instance_t;
+
 
 /* Module Public functions */
 typedef struct smooth_led_dimming_function_t
