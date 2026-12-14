@@ -99,7 +99,7 @@
         </board>
       </supportedBoards>
       <dependencies>
-        <dependency>R_GPT</dependency
+        <dependency>R_GPT</dependency>
         <dependency>R_DMAC</dependency>
         <dependency>R_ELC</dependency>
         <dependency>R_IOPORT</dependency>
