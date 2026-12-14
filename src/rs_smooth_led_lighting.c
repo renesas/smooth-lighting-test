@@ -21,7 +21,7 @@
  * @{
  **********************************************************************************************************************/
  
-/* Smooth LED lighting function block*/
+/* Smooth LED lighting functions block*/
 const smooth_led_dimming_function_t g_dimming_ctrl_on_led_bulb =
 {
     .Open                  = rs_smooth_lighting_Open,
