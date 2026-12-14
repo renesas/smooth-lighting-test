@@ -62,7 +62,7 @@ fsp_err_t rs_smooth_lighting_IntensitySet(led_bulb_dimming_ctrl_instance_t * con
         {
             /* Close FSP modules and exit */
             rs_smooth_lighting_Close(p_bulb_ctrl);
-            return err; //Return FSP error
+            return err; //Return FSP erroras
         }
     }
     /* Set dimming level */
