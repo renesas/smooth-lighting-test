@@ -72,7 +72,6 @@ fsp_err_t rs_smooth_lighting_IntensitySet(led_bulb_dimming_ctrl_instance_t * con
         /* Return the Open err */
         err = FSP_ERR_NOT_INITIALIZED;
     }
-
     return err;
 }
 
