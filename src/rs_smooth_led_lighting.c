@@ -79,7 +79,7 @@ fsp_err_t rs_smooth_lighting_IntensitySet(led_bulb_dimming_ctrl_instance_t * con
 /*****************************************************************************************************************
  * @brief       Open the FSP modules needed for Smooth LED dimming module.
  * @param[in]   Smooth LED Lighting Control instance.
- * @retval      FSP_SUCCESS     Upon successful open of timers/data transfer modules.
+ * @retval      FSP_SUCCESS  Upon successful open of timers/data transfer modules.
  * @retval      Any Other Error code apart from FSP_SUCCES on Unsuccessful open.
  ****************************************************************************************************************/
 fsp_err_t rs_smooth_lighting_Open(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl)
