@@ -85,7 +85,7 @@
       <classification>
         <domain>Lighting</domain>
         <technology>PWM Control</technology>
-        <subCategory>LED Dimming</subCategory>
+        <subCategory>LED Bulb Dimming</subCategory>
       </classification>
       <supportedBoards>
         <board>
