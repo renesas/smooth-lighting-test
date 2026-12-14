@@ -84,6 +84,7 @@ typedef struct st_led_bulb_dimming_info
 }led_bulb_dimming_info_t;
 
 struct smooth_led_dimming_function_t;
+
 /* LED bulb dimming control instance */
 typedef struct st_led_bulb_diming_ctrl_instance
 {
