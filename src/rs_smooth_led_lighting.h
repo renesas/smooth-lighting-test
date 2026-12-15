@@ -122,7 +122,7 @@ typedef struct smooth_led_dimming_function_t
 /* Exported functions block */
 extern const smooth_led_dimming_function_t g_dimming_ctrl_on_led_bulb;
 
-/* Function Declarations/Public functions tdb */
+/* Function Declarations/Public functions tdbs */
 fsp_err_t rs_smooth_lighting_Open(led_bulb_dimming_ctrl_instance_t * p_bulb_ctrl);
 fsp_err_t rs_smooth_lighting_Close(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl);
 fsp_err_t rs_smooth_lighting_IntensitySet(led_bulb_dimming_ctrl_instance_t * const p_bulb_ctrl, const uint16_t * p_dimming_target);
